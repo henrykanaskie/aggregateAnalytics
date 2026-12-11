@@ -33,10 +33,11 @@ import numpy as np
 import polars as pl
 
 from model.engine import GameEngine
+from model.player_features import attach
 from nfl.data import scan
 from nfl.teams import canonical_team_expr
 
-MODEL_VERSION = "props-v1"
+MODEL_VERSION = "props-v2"
 BASELINE_VERSION = "baseline-v2"
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +56,11 @@ RIDGE = 0.05
 #: least this far from a coin flip.
 STRONG = 0.06
 
+#: Confidence tiers, as distance of P(over) from a coin flip. Walk-forward on
+#: 2026 weeks 4-13 against closing lines: lean 56.5%, strong 58.3%,
+#: elite 60.5%.
+TIERS = (("elite", 0.15), ("strong", 0.10), ("lean", STRONG))
+
 #: Break-even win rate at standard -110 pricing.
 BREAK_EVEN = 0.5238
 
@@ -67,19 +73,40 @@ _SCRIPT_SIGN = {
     "player_rush_reception_yds": 0, "player_pass_rush_yds": 1,
 }
 
-FEATURES = ["line", "lean", "pace", "script"]
+FEATURES_V1 = ["line", "lean", "pace", "script"]
+#: v2 adds what model/player_features.py knows about the player's role.
+FEATURES = FEATURES_V1 + ["xlean", "usage", "vac"]
 
 
 # --------------------------------------------------------------------- data
 
+def _closing(season: int) -> pl.DataFrame:
+    """The consensus closing line per (week, player, market)."""
+    files = sorted(glob.glob(str(GRADED / f"lines_{season}_*.parquet")))
+    if not files:
+        return pl.DataFrame(schema={"week": pl.Int64, "player_id": pl.String, "market": pl.String, "close": pl.Float64})
+    g = pl.concat([pl.read_parquet(f, columns=["week", "player_id", "market", "consensus"]) for f in files],
+                  how="vertical_relaxed")
+    return (g.filter(pl.col("player_id").is_not_null() & pl.col("consensus").is_not_null())
+            .group_by("week", "player_id", "market").agg(close=pl.col("consensus").first())
+            .with_columns(pl.col("week").cast(pl.Int64)))
+
+
 def _graded(season: int) -> pl.DataFrame:
+    """Every baseline prediction with its result, judged against the CLOSING
+    line. The baseline logs early in the week, and a third of those lines
+    move before kickoff; beating an early line is easier than beating the
+    close, and the live board shows the latest line, so the close is the
+    honest benchmark."""
     files = sorted(glob.glob(str(GRADED / f"preds_{season}_*.parquet")))
     if not files:
         return pl.DataFrame()
     g = pl.concat([pl.read_parquet(f) for f in files], how="vertical_relaxed")
-    return g.filter((pl.col("model_version") == BASELINE_VERSION)
-                    & pl.col("line").is_not_null() & pl.col("actual").is_not_null()
-                    & pl.col("pred").is_not_null())
+    g = g.filter((pl.col("model_version") == BASELINE_VERSION)
+                 & pl.col("actual").is_not_null() & pl.col("pred").is_not_null())
+    g = g.with_columns(pl.col("week").cast(pl.Int64)).join(
+        _closing(season), on=["week", "player_id", "market"], how="left")
+    return g.with_columns(line=pl.coalesce("close", "line")).drop("close").filter(pl.col("line").is_not_null())
 
 
 def _player_teams(season: int) -> pl.DataFrame:
@@ -160,7 +187,7 @@ def _fit(train: pl.DataFrame) -> MarketFit | None:
         return None
     X = train.select(FEATURES).to_numpy().astype(float)
     y = train["actual"].to_numpy().astype(float)
-    pen = np.diag([0.0, 1.0, 1.0, 1.0]) * RIDGE * len(y) * np.var(X, axis=0).clip(1e-6)
+    pen = np.diag([0.0] + [1.0] * (X.shape[1] - 1)) * RIDGE * len(y) * np.var(X, axis=0).clip(1e-6)
     pen[0, 0] = 0.0
     coef = np.linalg.solve(X.T @ X + pen, X.T @ y)
     resid = y - X @ coef
@@ -205,7 +232,7 @@ class PropsEngine:
         games = games or GameEngine.build(season, week) if week else (games or GameEngine.build())
         ctx = _context(games, season)
         g = _graded(season)
-        hist = _features(_team_for(g, season), ctx) if g.height else g
+        hist = attach(_features(_team_for(g, season), ctx), season) if g.height else g
         return cls(season=season, games=games, history=hist, ctx=ctx)
 
     def fits_before(self, week: int) -> dict[str, MarketFit | None]:
@@ -252,9 +279,15 @@ class PropsEngine:
                 line_mae=pl.col("line_err").mean(),
             )
 
+        tiers = []
+        for name, cut in TIERS:
+            x = s.filter((pl.col("engine_p_over") - 0.5).abs() >= cut)
+            tiers.append({"tier": name, "cut": cut, "n": x.height,
+                          "hit": float(x["eng_hit"].mean()) if x.height else None})
         return {
             "model_version": MODEL_VERSION,
             "baseline_version": BASELINE_VERSION,
+            "tiers": tiers,
             "break_even": BREAK_EVEN,
             "strong_threshold": STRONG,
             "total": agg(s.group_by(pl.lit(1).alias("_"))).drop("_").to_dicts()[0],
@@ -283,7 +316,8 @@ class PropsEngine:
         rows = log.join(fresh, on=["player_id", "market"], how="left").with_columns(
             line=pl.coalesce("fresh_line", "line"),
         ).filter(pl.col("line").is_not_null() & pl.col("pred").is_not_null())
-        rows = _features(_team_for(rows.with_columns(pl.col("week").cast(pl.Int32)), self.season), self.ctx)
+        rows = attach(_features(_team_for(rows.with_columns(pl.col("week").cast(pl.Int32)), self.season), self.ctx),
+                      self.season)
         out = _predict(rows, self.fits_before(week))
         out = out.join(names, on="player_id", how="left").with_columns(
             edge=pl.col("engine_pred") - pl.col("line"),
@@ -291,8 +325,17 @@ class PropsEngine:
             .when(pl.col("engine_p_over") >= 0.5).then(pl.lit("over")).otherwise(pl.lit("under")),
             confidence=(pl.col("engine_p_over") - 0.5).abs() * 2,
             agrees=(pl.col("engine_pred") >= pl.col("line")) == (pl.col("pred") >= pl.col("line")),
+            tier=_tier_expr(),
         )
         return out.sort("confidence", descending=True, nulls_last=True)
+
+
+def _tier_expr() -> pl.Expr:
+    d = (pl.col("engine_p_over") - 0.5).abs()
+    e = pl.lit(None, pl.String)
+    for name, cut in reversed(TIERS):
+        e = pl.when(d >= cut).then(pl.lit(name)).otherwise(e)
+    return e
 
 
 def _live_lines(season: int, week: int) -> tuple[pl.DataFrame, pl.DataFrame]:

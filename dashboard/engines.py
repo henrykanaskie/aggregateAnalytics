@@ -13,6 +13,7 @@ import polars as pl
 
 from model import engine as game_mod
 from model import props as props_mod
+from model import weather as wx
 
 from .odds.markets import BY_KEY
 
@@ -39,9 +40,29 @@ def _r(v, n=2):
 def games_payload(stamp: tuple, season: int, week: int) -> dict:
     eng, _ = _engines(stamp, season, week)
     slate = eng.slate(season, week)
+    fc = wx.forecasts(slate)
     games = []
     for g in slate.iter_rows(named=True):
+        outdoor = g["roof"] not in ("dome", "closed") and not (g["roof"] is None and g["stadium_id"] not in wx.STADIUMS)
+        if g["game_id"] in fc:
+            f = fc[g["game_id"]]
+            weather = {"wind": _r(f["wind"], 0), "gust": _r(f["gust"], 0), "temp": _r(f["temp"], 0),
+                       "precip": f.get("precip"), "source": "forecast"}
+        elif g["wind"] is not None or g["temp"] is not None:
+            weather = {"wind": g["wind"], "gust": None, "temp": g["temp"], "precip": None, "source": "recorded"}
+        else:
+            weather = {"indoor": True} if not outdoor else None
+        signals = []
+        if outdoor and weather and (weather.get("wind") or 0) >= wx.WIND_UNDER_MPH and g["total_line"] is not None:
+            res = None
+            if g["played"]:
+                pts = g["home_score"] + g["away_score"]
+                res = "push" if pts == g["total_line"] else ("win" if pts < g["total_line"] else "loss")
+            signals.append({"kind": "wind_under", "side": "under", "line": g["total_line"],
+                            "text": f"{weather['wind']:.0f} mph wind: lean under {g['total_line']}",
+                            "result": res})
         games.append({
+            "weather": weather, "signals": signals,
             "game_id": g["game_id"], "kickoff": g["kickoff"], "week": g["week"],
             "home": g["home"], "away": g["away"], "neutral": g["neutral"],
             "home_qb": g["home_qb_name"], "away_qb": g["away_qb_name"],
@@ -86,7 +107,39 @@ def games_payload(stamp: tuple, season: int, week: int) -> dict:
         "power": [{"team": p["team"], "rating": round(p["rating"], 1), "change": round(p["change"], 1)}
                   for p in power],
         "backtest": eng.backtest(), "weeks": weeks,
+        "wind_record": wx.wind_record(eng.rated),
     }
+
+
+def _reasons(r: dict) -> list[str]:
+    """Plain-language drivers behind a prop call, strongest first. Only the
+    ones that point the same way as the call are shown."""
+    side = 1 if r.get("side") == "over" else -1 if r.get("side") == "under" else 0
+    line = r.get("line") or 0
+    out: list[tuple[float, str]] = []
+    if not side or not line:
+        return []
+    def add(val, text):
+        if val and val * side > 0:
+            out.append((abs(val) / max(line, 0.5), text))
+    lean = (r.get("pred") or 0) - line
+    add(lean, f"recent form averages {r['pred']:.1f}" if r.get("pred") is not None else "")
+    add(r.get("xlean") or 0, "the targets and carries he has been getting are worth "
+        + ("more" if (r.get("xlean") or 0) > 0 else "less") + " than this line")
+    add(r.get("usage") or 0, "his role has been " + ("growing" if (r.get("usage") or 0) > 0 else "shrinking") + " the last few weeks")
+    if (r.get("vac") or 0) > 0 and side > 0:
+        out.append(((r["vac"]) / max(line, 0.5), "a teammate is ruled out, freeing up opportunity"))
+    m = BY_KEY.get(r.get("market"))
+    offense = bool(m) and m.group not in ("Defense", "Kicking")
+    if not offense:
+        r = {**r, "pace": 0, "script": 0}
+    add(r.get("pace") or 0, "his team projects to score " + ("more" if (r.get("pace") or 0) > 0 else "less") + " than usual")
+    add(r.get("script") or 0, "the expected game script favors " + ("more" if (r.get("script") or 0) > 0 else "fewer") + " of these plays")
+    reasons = [t for _, t in sorted(out, reverse=True)[:3] if t]
+    if not reasons:
+        reasons = ["props like this have gone " + ("over" if side > 0 else "under")
+                   + " their line more often than not this season"]
+    return reasons
 
 
 def props_payload(stamp: tuple, season: int, week: int) -> dict:
@@ -112,6 +165,7 @@ def props_payload(stamp: tuple, season: int, week: int) -> dict:
             "confidence": _r(r["confidence"], 3), "edge": _r(r["edge"]),
             "agrees": r["agrees"], "team_pts": _r(r.get("pts"), 1),
             "script": _r(r.get("margin"), 1),
+            "tier": r.get("tier"), "reasons": _reasons(r),
         })
     return {
         "season": season, "week": week, "model_version": props_mod.MODEL_VERSION,

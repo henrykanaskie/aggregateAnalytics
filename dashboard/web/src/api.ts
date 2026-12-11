@@ -53,6 +53,8 @@ export interface EngineGame {
   spread_line: number | null; total_line: number | null; edge: number | null; pick: string; ats_pick: string | null;
   confidence: number; played: boolean; home_score: number | null; away_score: number | null;
   won: boolean | null; ats_result: "win" | "loss" | "push" | null;
+  weather: { wind?: number | null; gust?: number | null; temp?: number | null; precip?: number | null; source?: "forecast" | "recorded"; indoor?: boolean } | null;
+  signals: { kind: "wind_under"; side: "under"; line: number; text: string; result: "win" | "loss" | "push" | null }[];
 }
 export interface EngineWeekRecord { week: number; games: number; su_wins: number; ats_wins: number; ats_losses: number; ats_pushes: number; mae: number; market_mae: number | null; }
 export interface EngineSeasonRow { season: number; games: number; mae: number; market_mae: number; straight_up: number; ats_wins: number; ats_n: number; strong_wins: number; strong_n: number; brier: number; }
@@ -61,18 +63,21 @@ export interface EngineGamesResponse {
   season_record: EngineWeekRecord[]; power: { team: string; rating: number; change: number }[];
   backtest: { since: number; break_even: number; total: Omit<EngineSeasonRow, "season">; by_season: EngineSeasonRow[]; calibration: { bin: number; pred: number; actual: number; n: number }[] };
   weeks: { week: number; played: boolean; lines: boolean }[];
+  wind_record: { threshold_mph: number; since: number; n: number; hit: number | null; avg_points_below_total: number | null; by_era: { era: number; n: number; hit: number }[] };
 }
 export interface EngineProp {
   player_id: string; player_name: string; team: string | null; opponent: string | null; game_id: string;
   kickoff: string | null; played: boolean | null; market: string; market_label: string; group: string | null;
   line: number; baseline: number | null; projection: number | null; p_over: number | null; side: "over" | "under" | null;
   confidence: number | null; edge: number | null; agrees: boolean | null; team_pts: number | null; script: number | null;
+  tier: PropTier | null; reasons: string[];
 }
+export type PropTier = "elite" | "strong" | "lean";
 export interface PropsEvalRow { n: number; engine_hit: number; baseline_hit: number; strong_n: number; strong_hit: number | null; engine_mae: number; baseline_mae: number; line_mae: number; }
 export interface EnginePropsResponse {
   season: number; week: number; model_version: string; baseline_version: string; strong_threshold: number; break_even: number;
   rows: EngineProp[];
-  evaluation: { total: PropsEvalRow; weeks: (PropsEvalRow & { week: number })[]; markets: (PropsEvalRow & { market: string })[] };
+  evaluation: { tiers: { tier: PropTier; cut: number; n: number; hit: number | null }[]; total: PropsEvalRow; weeks: (PropsEvalRow & { week: number })[]; markets: (PropsEvalRow & { market: string })[] };
 }
 
 export interface PredictionsResponse { season: number; week: number; games: GamePrediction[]; props: any[]; prop_contract: Record<string, string>; prop_file: string; prop_file_exists: boolean; }

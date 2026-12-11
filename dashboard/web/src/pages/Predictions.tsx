@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
-import { api, EngineGame, EngineGamesResponse, EngineProp, EnginePropsResponse, PropsEvalRow } from "../api";
+import { api, EngineGame, EngineGamesResponse, EngineProp, EnginePropsResponse, PropTier, PropsEvalRow } from "../api";
 import { Monogram, Seg, Spinner, TeamTag } from "../components/common";
 import { fmtLine, fmtPct } from "../lib/format";
 import { useSticky } from "../lib/sticky";
@@ -64,6 +64,8 @@ function GamesView({ q }: { q: { data: EngineGamesResponse | null; loading: bool
         <Tile k={`Backtest since ${d.backtest.since}`} v={fmtPct(bt.straight_up, 1)} s={`${bt.games.toLocaleString()} games, winners called`} />
         <Tile k="Avg miss on margin" v={`${bt.mae.toFixed(1)} pts`} s={`the market misses by ${bt.market_mae.toFixed(1)}`} />
         <Tile k="QB changes this week" v={String(qbAlerts)} s="starters below the team's usual" tone={qbAlerts ? "warn" : ""} />
+        <Tile k="Wind unders this week" v={String(d.games.filter((g) => g.signals.length && !g.played).length)}
+          s={d.wind_record.hit != null ? `${fmtPct(d.wind_record.hit, 1)} over ${d.wind_record.n} games since ${d.wind_record.since}` : ""} tone="accent" />
       </div>
 
       {upcoming.length > 0 && <SectionHead title={`Week ${d.week}`} sub={`${upcoming.length} game${upcoming.length === 1 ? "" : "s"} to play · sorted by kickoff`} />}
@@ -83,6 +85,8 @@ function GamesView({ q }: { q: { data: EngineGamesResponse | null; loading: bool
           <Calibration rows={d.backtest.calibration} />
         </div>
       </div>
+
+      <WindPanel r={d.wind_record} />
 
       <div className="panel pe-honest">
         <div className="panel-head"><h3>The honest part</h3><span className="hint">{d.model_version} · σ {d.sigma}</span></div>
@@ -105,6 +109,27 @@ function GamesView({ q }: { q: { data: EngineGamesResponse | null; loading: bool
  *  team's usual quarterback. */
 function upcomingStarters(games: EngineGame[]): number {
   return games.filter((g) => !g.played).reduce((n, g) => n + ((g.home_qb_adj ?? 0) <= -1 ? 1 : 0) + ((g.away_qb_adj ?? 0) <= -1 ? 1 : 0), 0);
+}
+
+function WindPanel({ r }: { r: EngineGamesResponse["wind_record"] }) {
+  return (
+    <div className="panel pe-wind">
+      <div className="panel-head"><h3>The signal that survives: wind</h3><span className="hint">open-air games, sustained wind {r.threshold_mph}+ mph at kickoff</span></div>
+      <div className="pe-wind-body">
+        <div className="pe-wind-big"><div className="v">{r.hit != null ? fmtPct(r.hit, 1) : "–"}</div><div className="muted small">of {r.n} games went under the closing total since {r.since}, landing {r.avg_points_below_total?.toFixed(1)} points below it on average</div></div>
+        <div className="pe-eras">
+          {r.by_era.map((e) => (
+            <div key={e.era} className="pe-era">
+              <div className="col"><span style={{ height: `${Math.max(4, (e.hit - 0.4) / 0.25 * 100)}%` }} className={e.hit > 0.524 ? "over" : "under"} /></div>
+              <div className="mono small">{fmtPct(e.hit, 0)}</div>
+              <div className="faint small">{e.era}s · {e.n}</div>
+            </div>
+          ))}
+        </div>
+        <p className="muted small">Twenty seasons of closing spreads gave the efficiency models nothing to beat: home underdogs, big road underdogs and backup-quarterback fades all land between 45% and 54% and flip from era to era. Wind is the exception: the under clears break-even in every five-year era. Upcoming games use the stadium forecast at kickoff hour, so a forecast can still change.</p>
+      </div>
+    </div>
+  );
 }
 
 function SectionHead({ title, sub }: { title: string; sub?: string }) {
@@ -158,9 +183,28 @@ function GameCard({ g }: { g: EngineGame }) {
         <div><span className="k">Market</span><span className="v">{marketFav === null ? "no line yet" : spreadText(marketFav, Math.abs(g.spread_line!))}</span></div>
         <div><span className="k">Total</span><span className="v">{g.pred_total.toFixed(1)}{g.total_line !== null && <span className="muted"> / {fmtLine(g.total_line)}</span>}</span></div>
       </div>
+      <WeatherLine w={g.weather} />
+      {g.signals.map((sg) => (
+        <div key={sg.kind} className={`pe-signal ${sg.result ?? ""}`}>
+          <span className="pe-signal-k">Signal</span>{sg.text}
+          {sg.result && <span className={`pe-chip ${sg.result === "win" ? "over" : sg.result === "loss" ? "under" : "push"}`}>{sg.result === "win" ? "✓ hit" : sg.result === "loss" ? "✗ miss" : "push"}</span>}
+        </div>
+      ))}
       {g.ats_pick && !g.played && Math.abs(g.edge ?? 0) >= 1 && <div className="pe-lean">Leans <b>{g.ats_pick}</b> against the spread by {Math.abs(g.edge!).toFixed(1)} pts</div>}
     </div>
   );
+}
+
+function WeatherLine({ w }: { w: EngineGame["weather"] }) {
+  if (!w) return null;
+  if (w.indoor) return <div className="pe-wx muted small">Indoors</div>;
+  const parts = [
+    w.temp != null ? `${Math.round(w.temp)}°F` : null,
+    w.wind != null ? `wind ${Math.round(w.wind)} mph${w.gust != null && w.gust > (w.wind ?? 0) + 5 ? ` (gusts ${Math.round(w.gust)})` : ""}` : null,
+    w.precip != null && w.precip >= 30 ? `${w.precip}% chance of rain or snow` : null,
+  ].filter(Boolean);
+  if (!parts.length) return null;
+  return <div className={`pe-wx small ${(w.wind ?? 0) >= 15 ? "windy" : "muted"}`}>{w.source === "forecast" ? "Forecast" : "Kickoff"}: {parts.join(" · ")}</div>;
 }
 
 function Verdict({ g }: { g: EngineGame }) {
@@ -242,7 +286,7 @@ type SortKey = "confidence" | "edge" | "player";
 function PropsView({ season, week }: { season: number | null; week: number | null }) {
   const q = useQuery<EnginePropsResponse>(season && week ? api.engineProps.url(season, week) : null);
   const [group, setGroup] = useSticky<(typeof GROUPS)[number]>("predictions.propGroup", "All");
-  const [strongOnly, setStrongOnly] = useSticky<boolean>("predictions.strongOnly", true);
+  const [minTier, setMinTier] = useSticky<TierFilter>("predictions.minTier", "lean");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SortKey>("confidence");
   const d = q.data;
@@ -250,30 +294,43 @@ function PropsView({ season, week }: { season: number | null; week: number | nul
   const rows = useMemo(() => {
     if (!d) return [];
     const s = search.trim().toLowerCase();
-    const strong = d.strong_threshold * 2;
     return d.rows
       .filter((r) => group === "All" || r.group === group)
-      .filter((r) => !strongOnly || (r.confidence ?? 0) >= strong)
+      .filter((r) => minTier === "all" || (r.tier !== null && TIER_RANK[r.tier] >= TIER_RANK[minTier]))
       .filter((r) => !s || r.player_name.toLowerCase().includes(s) || (r.team ?? "").toLowerCase() === s)
       .sort((a, b) => Number(!!a.played) - Number(!!b.played) || (sort === "player" ? a.player_name.localeCompare(b.player_name)
         : sort === "edge" ? Math.abs(b.edge ?? 0) / Math.max(1, b.line) - Math.abs(a.edge ?? 0) / Math.max(1, a.line)
         : (b.confidence ?? 0) - (a.confidence ?? 0)));
-  }, [d, group, strongOnly, search, sort]);
+  }, [d, group, minTier, search, sort]);
 
   if (q.error && !d) return <div className="panel empty">Could not load the props engine: {q.error}</div>;
   if (!d) return <div className="panel empty"><Spinner /> Projecting props…</div>;
   const ev = d.evaluation.total;
-  const strongCut = d.strong_threshold * 2;
-  const live = d.rows.filter((r) => !r.played && (r.confidence ?? 0) >= strongCut);
+  const live = d.rows.filter((r) => !r.played && r.tier !== null);
   const top = [...live].sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0)).slice(0, 8);
+  const tierHit = Object.fromEntries(d.evaluation.tiers.map((t) => [t.tier, t]));
 
   return (
     <>
-      <div className="pe-tiles">
-        <Tile k="Confident calls, walk-forward" v={ev.strong_hit !== null ? fmtPct(ev.strong_hit, 1) : "–"} s={`${ev.strong_n.toLocaleString()} props graded · break-even ${fmtPct(d.break_even, 1)}`} tone={(ev.strong_hit ?? 0) > d.break_even ? "over" : "under"} />
-        <Tile k="Every call" v={fmtPct(ev.engine_hit, 1)} s={`baseline ${fmtPct(ev.baseline_hit, 1)}`} />
-        <Tile k="Avg miss" v={ev.engine_mae.toFixed(2)} s={`baseline ${ev.baseline_mae.toFixed(2)} · line ${ev.line_mae.toFixed(2)}`} />
-        <Tile k={`Confident calls, week ${d.week}`} v={String(live.length)} s={`of ${d.rows.length.toLocaleString()} props`} tone={live.length ? "accent" : ""} />
+      <div className="pe-ladder">
+        <div className="pe-ladder-head">
+          <div className="k">Track record by confidence</div>
+          <div className="muted small">Weeks 4 to {d.evaluation.weeks.at(-1)?.week ?? "–"}, each predicted only from earlier weeks, graded against the closing line. Break-even at -110 is {fmtPct(d.break_even, 1)}.</div>
+        </div>
+        {(["elite", "strong", "lean"] as PropTier[]).map((t) => {
+          const x = tierHit[t];
+          const n = live.filter((r) => r.tier && TIER_RANK[r.tier] >= TIER_RANK[t]).length;
+          const pct = x?.hit ?? 0;
+          return (
+            <div key={t} className={`pe-rung tier-${t}`}>
+              <TierBadge tier={t} />
+              <div className="bar"><span style={{ width: `${Math.max(0, (pct - 0.45) / 0.2) * 100}%` }} /><i style={{ left: `${((d.break_even - 0.45) / 0.2) * 100}%` }} /></div>
+              <div className="hit">{x?.hit != null ? fmtPct(x.hit, 1) : "–"}</div>
+              <div className="muted small">{x?.n.toLocaleString() ?? 0} graded · <b>{n}</b> this week</div>
+            </div>
+          );
+        })}
+        <div className="pe-ladder-foot muted small">Every call: {fmtPct(ev.engine_hit, 1)} (baseline {fmtPct(ev.baseline_hit, 1)}) · avg miss {ev.engine_mae.toFixed(2)} vs the line's {ev.line_mae.toFixed(2)}</div>
       </div>
 
       {top.length > 0 && <SectionHead title="Top plays" sub="Highest confidence, games not yet played" />}
@@ -282,7 +339,7 @@ function PropsView({ season, week }: { season: number | null; week: number | nul
       <div className="panel">
         <div className="pe-filters">
           <Seg value={group} onChange={setGroup} options={GROUPS.map((g) => ({ v: g, l: g }))} />
-          <label className="pe-toggle"><input type="checkbox" checked={strongOnly} onChange={(e) => setStrongOnly(e.target.checked)} /> Confident only</label>
+          <Seg value={minTier} onChange={setMinTier} options={[{ v: "elite", l: "Elite" }, { v: "strong", l: "Strong+" }, { v: "lean", l: "Lean+" }, { v: "all", l: "All" }]} />
           <input className="input" placeholder="Player or team" value={search} onChange={(e) => setSearch(e.target.value)} style={{ maxWidth: 180 }} />
           <span className="muted small" style={{ marginLeft: "auto" }}>{rows.length} props</span>
         </div>
@@ -290,7 +347,7 @@ function PropsView({ season, week }: { season: number | null; week: number | nul
           <thead><tr>
             <th className="left sortable" onClick={() => setSort("player")}>Player</th><th className="left">Market</th><th>Line</th>
             <th>Projection</th><th>Baseline</th><th className="sortable" onClick={() => setSort("confidence")}>Over probability</th>
-            <th className="sortable" onClick={() => setSort("edge")}>Call</th>
+            <th className="sortable" onClick={() => setSort("edge")}>Call</th><th className="left">Why</th>
           </tr></thead>
           <tbody>{rows.slice(0, 300).map((r) => (
             <tr key={r.player_id + r.market} className={r.played ? "faint" : ""}>
@@ -300,17 +357,18 @@ function PropsView({ season, week }: { season: number | null; week: number | nul
               <td className={`num ${r.edge === null ? "" : r.edge > 0 ? "over" : "under"}`}>{r.projection?.toFixed(1) ?? "–"}</td>
               <td className="num muted">{r.baseline?.toFixed(1) ?? "–"}</td>
               <td className="num"><ProbBar p={r.p_over} /></td>
-              <td className="num">{r.side ? <span className={`pe-chip ${r.side === "over" ? "over" : "under"}`}>{r.side.toUpperCase()}</span> : "–"}</td>
+              <td className="num">{r.side ? <span className="pe-call">{r.tier && <TierBadge tier={r.tier} small />}<span className={`pe-chip ${r.side === "over" ? "over" : "under"}`}>{r.side.toUpperCase()}</span></span> : "–"}</td>
+              <td className="left pe-why" title={r.reasons.join("; ")}>{r.reasons[0] ?? ""}</td>
             </tr>
           ))}</tbody>
         </table></div>
         {rows.length > 300 && <div className="hint" style={{ marginTop: 8 }}>Showing the first 300. Narrow by market or search to see the rest.</div>}
-        {rows.length === 0 && <div className="empty">No props match. {strongOnly && "Try turning off “Confident only”."}</div>}
+        {rows.length === 0 && <div className="empty">No props match. {minTier !== "all" && "Try a lower confidence tier."}</div>}
       </div>
 
       <div className="pe-grid">
         <div className="panel">
-          <div className="panel-head"><h3>Confident calls by week</h3><span className="hint">each week predicted from earlier weeks only</span></div>
+          <div className="panel-head"><h3>Lean+ calls by week</h3><span className="hint">each week predicted from earlier weeks only</span></div>
           <WeekHits rows={d.evaluation.weeks} breakEven={d.break_even} />
         </div>
         <div className="panel">
@@ -321,10 +379,19 @@ function PropsView({ season, week }: { season: number | null; week: number | nul
       <div className="panel pe-honest">
         <div className="panel-head"><h3>How it works</h3><span className="hint">{d.model_version} on top of {d.baseline_version}</span></div>
         <p>For each market the engine learns, from every earlier week this season, how far to move off the line toward the baseline projection (recent form times opponent), and how much to adjust for game context from the game engine: a team expected to score more than usual gets more volume, and a team expected to trail throws more and runs less. A second fit turns the projection into an over probability, which is what corrects lopsided stats like sacks and longest rush, where a projected average above the line still lands under more often than not.</p>
+        <p>v2 adds what the player's role says: the expected value of the targets and carries he has been getting (less noisy than what he did with them), whether that share is growing or shrinking, and the opportunity left behind when a teammate is ruled out. Line movement was tested and dropped: against the closing line it predicts nothing.</p>
         <p className="muted small">ESPN's prop feed carries lines but not prices, so hit rates are judged against standard -110 (52.4% to break even). Unders on sacks and similar props are often priced worse than that, so the real edge there is smaller than the hit rate suggests.</p>
       </div>
     </>
   );
+}
+
+type TierFilter = PropTier | "all";
+const TIER_RANK: Record<PropTier, number> = { lean: 1, strong: 2, elite: 3 };
+const TIER_LABEL: Record<PropTier, string> = { elite: "Elite", strong: "Strong", lean: "Lean" };
+
+function TierBadge({ tier, small = false }: { tier: PropTier; small?: boolean }) {
+  return <span className={`pe-tier tier-${tier} ${small ? "sm" : ""}`}>{"★".repeat(TIER_RANK[tier])}{!small && <> {TIER_LABEL[tier]}</>}</span>;
 }
 
 function Ring({ p, side }: { p: number; side: "over" | "under" }) {
@@ -348,13 +415,13 @@ function PlayCard({ r }: { r: EngineProp }) {
       </div>
       <div className="pe-play-mid">
         <div>
-          <div className="mkt">{r.market_label}</div>
+          <div className="mkt">{r.market_label}{r.tier && <TierBadge tier={r.tier} small />}</div>
           <div className="call">{r.side?.toUpperCase()} {fmtLine(r.line)}</div>
           <div className="muted small">projects {r.projection?.toFixed(1)} · baseline {r.baseline?.toFixed(1)}</div>
         </div>
         {r.p_over !== null && r.side && <Ring p={r.p_over} side={r.side} />}
       </div>
-      {r.team_pts !== null && <div className="pe-ctx">Team projected for {r.team_pts.toFixed(0)} pts{r.script !== null && Math.abs(r.script) >= 3 ? `, ${r.script > 0 ? "leading" : "trailing"} by ${Math.abs(r.script).toFixed(0)}` : ""}</div>}
+      {r.reasons.length > 0 && <ul className="pe-why-list">{r.reasons.map((t) => <li key={t}>{t}</li>)}</ul>}
     </div>
   );
 }

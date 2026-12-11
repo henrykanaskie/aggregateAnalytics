@@ -58,3 +58,44 @@ def test_props_week_ignores_its_own_results(games):
             assert after[m] is None
         else:
             assert (after[m].coef == coef).all(), f"{m}: week {w}'s own results leaked into its fit"
+
+
+
+@pytest.fixture(scope="module")
+def props_engine(games) -> PropsEngine:
+    return PropsEngine.build(2026, games=games)
+
+
+@pytest.mark.needs_data
+def test_player_features_ignore_the_week_being_predicted(props_engine, monkeypatch):
+    """v2 role features for week W are read strictly from earlier games:
+    wildly changing week W's own opportunity data must not move them."""
+    from model import player_features as pf
+    h = props_engine.history
+    w = int(h["week"].max())
+    rows = h.filter(pl.col("week") == w).select("player_id", "week", "market", "team", "line").head(300)
+    before = pf.attach(rows, 2026).sort("player_id", "market")
+
+    real = pf._opportunity
+    def tampered(season):
+        o = real(season)
+        cols = [c for c in o.columns if c.startswith("x_") or c.endswith(("_short", "_long"))]
+        return o.with_columns(pl.when(pl.col("key") == 2026 * 100 + w).then(pl.col(c) * 50 + 99).otherwise(pl.col(c)).alias(c)
+                              for c in cols)
+    monkeypatch.setattr(pf, "_opportunity", tampered)
+    after = pf.attach(rows, 2026).sort("player_id", "market")
+    assert before.height == rows.height
+    assert before.select(pf.FEATURES_V2).equals(after.select(pf.FEATURES_V2))
+
+
+@pytest.mark.needs_data
+def test_props_tiers_are_nested(props_engine):
+    tiers = {t["tier"]: t for t in props_engine.evaluate()["tiers"]}
+    assert 0 < tiers["elite"]["n"] <= tiers["strong"]["n"] <= tiers["lean"]["n"]
+
+
+@pytest.mark.needs_data
+def test_wind_record_has_history(games):
+    from model.weather import wind_record
+    r = wind_record(games.rated)
+    assert r["n"] > 300 and 0.5 < r["hit"] < 0.65

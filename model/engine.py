@@ -105,7 +105,7 @@ class GameEngine:
             games.select("game_id", "kickoff", "gameday", "played", "home_score", "away_score",
                          "home_qb_id", "away_qb_id", "home_qb_name", "away_qb_name",
                          "home_qb_adj", "away_qb_adj", "qb_adj_diff", "neutral", "game_type",
-                         "home_moneyline", "away_moneyline"),
+                         "home_moneyline", "away_moneyline", "stadium_id", "roof", "wind", "temp"),
             on="game_id", how="left",
         )
 
