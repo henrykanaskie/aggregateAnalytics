@@ -147,7 +147,7 @@ export const TABS: { path: string; label: string; tags: Tags }[] = [
   { path: "/games", label: "Games", tags: { for: ["betting"] } },
   { path: "/teams", label: "Teams", tags: {} },
   { path: "/coaches", label: "Coaches", tags: { deep: true } },
-  { path: "/predictions", label: "Predictions", tags: { for: ["betting"], deep: true } },
+  { path: "/predictions", label: "Predictions", tags: { for: ["betting"] } },
   { path: "/results", label: "Results", tags: { for: ["betting"] } },
   { path: "/bets", label: "My bets", tags: { for: ["betting"] } },
   { path: "/settings", label: "Settings", tags: {} },

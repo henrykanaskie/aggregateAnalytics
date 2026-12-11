@@ -29,6 +29,7 @@ from data_handling import sync_odds
 from nfl.data import cached_datasets, scan
 from webauth import auth_router, require_admin, require_session
 
+from .. import engines as engines_mod
 from .. import predictions
 from ..config import CURRENT_SEASON, DEFAULT_SINCE, DERIVED_DIR, WEB_DIST, odds_api_key, sgo_api_key
 from nfl.data import DATA_ROOT, MANIFEST_PATH
@@ -1096,6 +1097,34 @@ def predictions_api(season: int = CURRENT_SEASON, week: int | None = None, playe
         "prop_file": str(predictions.PROP_PRED_PATH),
         "prop_file_exists": predictions.PROP_PRED_PATH.exists(),
     }
+
+
+# --- prediction engines ----------------------------------------------------
+# Both pages read one built pair of engines; the finished JSON is kept per data
+# stamp like the board, so only the first visitor after a snapshot pays for it.
+_ENGINE_CACHE = _ByteCache(limit=8)
+
+
+def _engine_stamp() -> tuple:
+    return (*_data_stamp(), data_version())
+
+
+@app.get("/api/engine/games")
+def engine_games(request: Request, season: int = CURRENT_SEASON, week: int | None = None):
+    week = _week_default(season, week)
+    stamp = _engine_stamp()
+    return _cached_json(request, _ENGINE_CACHE.get(
+        (stamp, "games", season, week),
+        lambda: _deep_clean(engines_mod.games_payload(stamp, season, week))))
+
+
+@app.get("/api/engine/props")
+def engine_props(request: Request, season: int = CURRENT_SEASON, week: int | None = None):
+    week = _week_default(season, week)
+    stamp = _engine_stamp()
+    return _cached_json(request, _ENGINE_CACHE.get(
+        (stamp, "props", season, week),
+        lambda: _deep_clean(engines_mod.props_payload(stamp, season, week))))
 
 
 # --- static frontend --------------------------------------------------------
