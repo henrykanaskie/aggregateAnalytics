@@ -44,6 +44,42 @@ export interface PlayerLines { player_id: string; season: number; week: number; 
 export interface GamePrediction { game_id: string; model_version: string; logged_at: string; season: number; week: number; pred_margin: number; pred_win_prob: number; market_spread: number | null; market_total: number | null; notes: string | null; }
 export interface GamesBook { book: string; title: string; source: string; [k: string]: any; }
 export interface GamesResponse { season: number; week: number; sources: string[]; games: (ScheduleGame & { books: GamesBook[]; predictions: GamePrediction[] })[]; }
+// --- prediction engines (model/engine.py, model/props.py) -------------------
+export interface EngineGame {
+  game_id: string; kickoff: string | null; week: number; home: string; away: string; neutral: boolean;
+  home_qb: string | null; away_qb: string | null; home_qb_adj: number | null; away_qb_adj: number | null;
+  home_rating: number | null; away_rating: number | null;
+  pred_margin: number; win_prob: number; pred_home_pts: number; pred_away_pts: number; pred_total: number;
+  spread_line: number | null; total_line: number | null; edge: number | null; pick: string; ats_pick: string | null;
+  confidence: number; played: boolean; home_score: number | null; away_score: number | null;
+  won: boolean | null; ats_result: "win" | "loss" | "push" | null;
+  weather: { wind?: number | null; gust?: number | null; temp?: number | null; precip?: number | null; source?: "forecast" | "recorded"; indoor?: boolean } | null;
+  signals: { kind: "wind_under"; side: "under"; line: number; text: string; result: "win" | "loss" | "push" | null }[];
+}
+export interface EngineWeekRecord { week: number; games: number; su_wins: number; ats_wins: number; ats_losses: number; ats_pushes: number; mae: number; market_mae: number | null; }
+export interface EngineSeasonRow { season: number; games: number; mae: number; market_mae: number; straight_up: number; ats_wins: number; ats_n: number; strong_wins: number; strong_n: number; brier: number; }
+export interface EngineGamesResponse {
+  season: number; week: number; model_version: string; sigma: number; games: EngineGame[];
+  season_record: EngineWeekRecord[]; power: { team: string; rating: number; change: number }[];
+  backtest: { since: number; break_even: number; total: Omit<EngineSeasonRow, "season">; by_season: EngineSeasonRow[]; calibration: { bin: number; pred: number; actual: number; n: number }[] };
+  weeks: { week: number; played: boolean; lines: boolean }[];
+  wind_record: { threshold_mph: number; since: number; n: number; hit: number | null; avg_points_below_total: number | null; by_era: { era: number; n: number; hit: number }[] };
+}
+export interface EngineProp {
+  player_id: string; player_name: string; team: string | null; opponent: string | null; game_id: string;
+  kickoff: string | null; played: boolean | null; market: string; market_label: string; group: string | null;
+  line: number; baseline: number | null; projection: number | null; p_over: number | null; side: "over" | "under" | null;
+  confidence: number | null; edge: number | null; agrees: boolean | null; team_pts: number | null; script: number | null;
+  tier: PropTier | null; reasons: string[];
+}
+export type PropTier = "elite" | "strong" | "lean";
+export interface PropsEvalRow { n: number; engine_hit: number; baseline_hit: number; strong_n: number; strong_hit: number | null; engine_mae: number; baseline_mae: number; line_mae: number; }
+export interface EnginePropsResponse {
+  season: number; week: number; model_version: string; baseline_version: string; strong_threshold: number; break_even: number;
+  rows: EngineProp[];
+  evaluation: { tiers: { tier: PropTier; cut: number; n: number; hit: number | null }[]; total: PropsEvalRow; weeks: (PropsEvalRow & { week: number })[]; markets: (PropsEvalRow & { market: string })[] };
+}
+
 export interface PredictionsResponse { season: number; week: number; games: GamePrediction[]; props: any[]; prop_contract: Record<string, string>; prop_file: string; prop_file_exists: boolean; }
 export interface PullResult { source: string; season: number; week: number; props: number; games: number; matched: number; files: string[]; usage: any; log: string[]; }
 
@@ -143,6 +179,8 @@ export const api = {
   schedule: ep<ScheduleGame[]>()((season?: number, week?: number) => `/api/schedule${qs({ season, week })}`),
   predictions: ep<PredictionsResponse>()((season?: number, week?: number, player_id?: string) => `/api/predictions${qs({ season, week, player_id })}`),
   status: ep<OddsStatus>()(() => "/api/odds/status"),
+  engineGames: ep<EngineGamesResponse>()((season?: number, week?: number) => `/api/engine/games${qs({ season, week })}`),
+  engineProps: ep<EnginePropsResponse>()((season?: number, week?: number) => `/api/engine/props${qs({ season, week })}`),
   teamPlayers: ep<{ player_id: string; name: string; position: string; games: number; ppr: number }[]>()((team: string, season: number) => `/api/teams/${team}/players${qs({ season })}`),
   pull: async (body: Record<string, any>) => {
     const r = await fetch("/api/odds/pull", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });

@@ -69,10 +69,18 @@ def run_elo(games: pl.DataFrame, params: EloParams = EloParams()) -> pl.DataFram
         wk = block["week"].to_list()
         home, away = block["home"].to_list(), block["away"].to_list()
         tl = block["total_line"].to_list()
+        # Optional quarterback adjustment, in points (see model.qb). Converted to
+        # rating points so a backup starting moves the expected result and the
+        # rating update credits the team for the quarterback it actually had.
+        qa = (block["qb_adj_diff"].fill_null(0.0).to_list()
+              if "qb_adj_diff" in block.columns else [0.0] * block.height)
 
         pre_h = [ratings[i] for i in h]
         pre_a = [ratings[i] for i in a]
-        diff = [ph - pa + (0.0 if n else params.hfa) for ph, pa, n in zip(pre_h, pre_a, nt)]
+        diff = [
+            ph - pa + (0.0 if n else params.hfa) + q * params.points_per_elo
+            for ph, pa, n, q in zip(pre_h, pre_a, nt, qa)
+        ]
 
         # One dict per game, each carrying its own key. Three parallel lists
         # would stay aligned only by convention; a row cannot come apart.
