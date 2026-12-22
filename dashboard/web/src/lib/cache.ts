@@ -33,7 +33,9 @@ const inflight = new Map<string, Promise<any>>();
 // 2 (2026-09-23): /api/fantasy/week changed what its fields mean (ESPN sets
 // who plays and the depth order, `recent` is this season only), and a visitor
 // kept seeing the old week painted first.
-const CACHE_VERSION = "2";
+// 3 (2026-12-22): /api/engine/props has a null `evaluation.total` and always
+// lists its tiers; the old empty shape broke the page that read it.
+const CACHE_VERSION = "3";
 const PREFIX = `pdq.v${CACHE_VERSION}:`;
 const MAX_ENTRY = 3_000_000;    // characters; bigger payloads stay memory-only
 const MAX_AGE = 7 * 86_400_000;  // a mirrored entry older than this is dropped

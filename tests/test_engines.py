@@ -99,3 +99,29 @@ def test_wind_record_has_history(games):
     from model.weather import wind_record
     r = wind_record(games.rated)
     assert r["n"] > 300 and 0.5 < r["hit"] < 0.65
+
+
+# --- a host without the props inputs (no cache needed) ----------------------------
+
+def _bare_engine(history: pl.DataFrame) -> PropsEngine:
+    return PropsEngine(season=2026, games=None, history=history, ctx=pl.DataFrame())
+
+
+def _short_history(weeks: list[int]) -> pl.DataFrame:
+    from model.props import FEATURES
+    return pl.DataFrame({"week": weeks, "market": ["player_receptions"] * len(weeks)}).with_columns(
+        *[pl.lit(1.0).alias(c) for c in FEATURES], pred=pl.lit(5.0), actual=pl.lit(6.0))
+
+
+@pytest.mark.parametrize("history", [pl.DataFrame(), _short_history([1, 2]), _short_history([3, 4, 5])],
+                         ids=["no graded files", "only early weeks", "too few rows to fit"])
+def test_props_evaluation_keeps_its_shape_with_nothing_to_score(history):
+    """The deployed host starts without the graded predictions. The page maps
+    over ``tiers`` and reads ``total``, so both are always there."""
+    e = _bare_engine(history).evaluate()
+    assert e["total"] is None and e["weeks"] == [] and e["markets"] == []
+    assert [(t["tier"], t["n"], t["hit"]) for t in e["tiers"]] == [("elite", 0, None), ("strong", 0, None), ("lean", 0, None)]
+
+
+def test_props_fits_are_empty_without_history():
+    assert _bare_engine(pl.DataFrame()).fits_before(5) == {}

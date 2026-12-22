@@ -182,3 +182,21 @@ def test_a_rewritten_file_of_the_same_size_is_refetched(tmp_path):
     assert (tmp_path / "feed_status.json").read_bytes() == new
     # ...and an identical copy is left alone.
     assert sync_odds.sync("o/r", "main", tmp_path, fetch=fetch) == 0
+
+
+def test_a_licensed_pull_made_on_this_host_survives_the_sync(tmp_path):
+    """Licensed feeds are gitignored, so they are never in the repo's listing.
+    The sync used to read that as "retired" and delete lines that had cost
+    credits, within half an hour of the pull."""
+    fetch, _ = _fake_github(_snapshots("props/20260909T023340Z_espn.parquet"))
+    kept = ["props/20260908T120000Z_oddsapi.parquet", "games/20260908T120000Z_sgo.parquet"]
+    stale = "props/20260801T120000Z_oddsapi.parquet"        # past the window: still goes
+    for rel in (*kept, stale):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_bytes(b"paid for")
+
+    for _ in range(2):
+        sync_odds.sync("o/r", "main", tmp_path, fetch=fetch, days=10)
+
+    assert all((tmp_path / rel).read_bytes() == b"paid for" for rel in kept)
+    assert not (tmp_path / stale).exists()

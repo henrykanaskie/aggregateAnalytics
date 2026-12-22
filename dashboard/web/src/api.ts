@@ -77,7 +77,7 @@ export interface PropsEvalRow { n: number; engine_hit: number; baseline_hit: num
 export interface EnginePropsResponse {
   season: number; week: number; model_version: string; baseline_version: string; strong_threshold: number; break_even: number;
   rows: EngineProp[];
-  evaluation: { tiers: { tier: PropTier; cut: number; n: number; hit: number | null }[]; total: PropsEvalRow; weeks: (PropsEvalRow & { week: number })[]; markets: (PropsEvalRow & { market: string })[] };
+  evaluation: { tiers: { tier: PropTier; cut: number; n: number; hit: number | null }[]; total: PropsEvalRow | null; weeks: (PropsEvalRow & { week: number })[]; markets: (PropsEvalRow & { market: string })[] };
 }
 
 export interface PredictionsResponse { season: number; week: number; games: GamePrediction[]; props: any[]; prop_contract: Record<string, string>; prop_file: string; prop_file_exists: boolean; }

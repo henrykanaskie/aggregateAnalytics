@@ -125,15 +125,20 @@ def keep_set(rels: list[str], days: float) -> set[str] | None:
     return wanted
 
 
+def _local_snapshots(dest: Path) -> list[str]:
+    """Relative paths of the timestamped snapshots on this host."""
+    rels = [f"{sub}/{p.name}" for sub in SNAPSHOT_DIRS if (dest / sub).is_dir()
+            for p in sorted((dest / sub).glob("*.parquet"))]
+    return [rel for rel in rels if _snapshot(rel)]
+
+
 def prune(dest: Path, wanted: set[str]) -> int:
     """Delete local snapshots outside ``wanted``. Returns the number removed."""
     removed = 0
-    for sub in SNAPSHOT_DIRS:
-        for local in sorted((dest / sub).glob("*.parquet")) if (dest / sub).is_dir() else []:
-            rel = f"{sub}/{local.name}"
-            if _snapshot(rel) and rel not in wanted:
-                local.unlink()
-                removed += 1
+    for rel in _local_snapshots(dest):
+        if rel not in wanted:
+            (dest / rel).unlink()
+            removed += 1
     return removed
 
 
@@ -161,6 +166,11 @@ def sync(
 
     remote = [(f, f["path"][len(SUBDIR) + 1:]) for f in remote_files(repo, ref, fetch=fetch)]
     wanted = keep_set([rel for _, rel in remote], days) if days is not None else None
+    if wanted is not None:
+        # Snapshots pulled on this host count too. The licensed feeds are never
+        # committed, so judging by the repo's listing alone deleted a pull that
+        # had cost credits at the next sync. Age is the only reason to drop one.
+        wanted = keep_set([rel for _, rel in remote] + _local_snapshots(dest), days)
 
     got = 0
     for f, rel in remote:

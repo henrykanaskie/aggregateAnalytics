@@ -313,3 +313,44 @@ def test_the_dashboard_write_routes_need_admin(dashboard_client):
     for path, body in writes:
         r = dashboard_client.post(path, json=body)
         assert r.status_code == 503, f"{path} answered {r.status_code}"      # admin unset
+
+
+# --- the SPA fallback serves the build and nothing else --------------------------
+
+@pytest.fixture
+def spa_client(tmp_path, monkeypatch):
+    """The real fallback handler over a throwaway build, since CI has no dist/."""
+    from dashboard.api import app as m
+    dist = tmp_path / "web" / "dist"
+    (dist / "icons").mkdir(parents=True)
+    (dist / "index.html").write_text("INDEX")
+    (dist / "icon.svg").write_text("ICON")
+    (dist / "icons" / "a.txt").write_text("NESTED")
+    (tmp_path / "web" / "dist-old").mkdir()
+    (tmp_path / "web" / "dist-old" / "x.txt").write_text("SECRET")      # shares the root's prefix
+    (tmp_path / "secret.txt").write_text("SECRET")
+    (dist / "link.txt").symlink_to(tmp_path / "secret.txt")
+    (dist / "linkdir").symlink_to(tmp_path)
+    monkeypatch.setattr(m, "WEB_DIST", dist)
+    app = FastAPI()
+    app.get("/{path:path}")(m.spa)
+    return TestClient(app), tmp_path
+
+
+def test_spa_serves_built_files_and_falls_back_to_the_page(spa_client):
+    c, _ = spa_client
+    assert c.get("/icon.svg").text == "ICON"
+    assert c.get("/icons/a.txt").text == "NESTED"
+    assert c.get("/").text == c.get("/research").text == c.get("/icons").text == "INDEX"
+
+
+def test_spa_never_leaves_the_build_directory(spa_client):
+    c, tmp = spa_client
+    absolute = str(tmp / "secret.txt")
+    escapes = ["/..%2f..%2fsecret.txt", "/%2e%2e%2f%2e%2e%2fsecret.txt", "/icons%2f..%2f..%2f..%2fsecret.txt",
+               "/..%2fdist-old%2fx.txt", "/%2f" + absolute.lstrip("/"), "/" + absolute.replace("/", "%2f"),
+               "/link.txt", "/linkdir/secret.txt", "/%2fproc%2fself%2fenviron",
+               "/%00", "/" + "a" * 5000]
+    for path in escapes:
+        r = c.get(path)
+        assert (r.status_code, r.text) == (200, "INDEX"), f"{path[:60]} left the build directory"
