@@ -10,7 +10,6 @@ import { useQuery } from "../lib/useQuery";
 import { useMeta } from "../state";
 
 type Tab = "angles" | "signals" | "books" | "models";
-const BREAK_EVEN = 0.524;
 
 /** A rate with a small bar, the midline at 50%. Colour needs five or more,
  *  and a rate at least ``good`` (or at most 1 - good). */
@@ -48,12 +47,12 @@ export default function Results() {
 
   // The strip: one number per section, and the way to switch between them.
   const sigs = data ? [...data.signals, ...data.movement] : [];
-  const cleared = sigs.filter((s) => s.n >= 30 && s.hit_rate > BREAK_EVEN).length;
+  const cleared = sigs.filter((s) => s.n >= 30 && s.hit_rate > 0.5).length;
   const sharp = data?.by_book.length ? [...data.by_book].sort((a, b) => a.mae - b.mae)[0] : null;
   const bestModel = data?.models.length ? [...data.models].sort((a, b) => (b.hit_rate ?? 0) - (a.hit_rate ?? 0))[0] : null;
   const tiles: { t: Tab; k: string; v: string; s: string }[] = [
     { t: "angles", k: "Matchup angles", v: track?.n ? fmtPct(track.hits / track.n) : "–", s: track?.n ? `${track.hits} of ${track.n} calls right` : "nothing graded yet" },
-    { t: "signals", k: "Line signals", v: sigs.length ? `${cleared} of ${sigs.length}` : "–", s: sigs.length ? "beat break-even on 30+ lines" : "nothing graded yet" },
+    { t: "signals", k: "Line signals", v: sigs.length ? `${cleared} of ${sigs.length}` : "–", s: sigs.length ? "right more often than not, 30+ lines" : "nothing graded yet" },
     { t: "books", k: "Books & markets", v: data?.n ? data.n.toLocaleString() : "–", s: sharp ? `lines graded · sharpest ${meta?.books[sharp.book] ?? sharp.book}` : "lines graded" },
     { t: "models", k: "Models", v: bestModel?.hit_rate != null ? fmtPct(bestModel.hit_rate, 1) : "–", s: bestModel ? `side hit rate · ${bestModel.model_version}` : "no predictions graded yet" },
   ];
@@ -98,7 +97,7 @@ export default function Results() {
           {tab === "signals" && (
             <div className="grid grid-2">
               <SignalTable title="Recent form: does a hot or cold streak carry?" rows={data.signals} open={openSignal}
-                hint="How often he cleared this same number over his last 10 or 5 games, at least five games of history. Break-even at -110 is 52.4%: a signal has to clear that on a real sample before it deserves weight." />
+                hint="How often he cleared this same number over his last 10 or 5 games, at least five games of history. These lines carry no prices, so a rate over 50% says the signal points the right way, not that betting it pays." />
               <SignalTable title="Line movement: does the move know something?" rows={data.movement} open={openSignal}
                 hint="Lines that moved between the first pull and the close. If the books move for good reasons, the first row should be well over 50%." />
             </div>

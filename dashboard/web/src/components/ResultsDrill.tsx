@@ -217,7 +217,7 @@ function SignalBody({ d }: { d: Extract<Drill, { type: "signal" }> }) {
   const right = data.rows.filter((r) => r.hit).length;
   return (
     <>
-      <div className="drawer-sec"><Record hits={data.hits} n={data.n} unit="lines" /><div className="hint" style={{ marginTop: 4 }}>Break-even for a bet at -110 is 52.4%.</div></div>
+      <div className="drawer-sec"><Record hits={data.hits} n={data.n} unit="lines" /><div className="hint" style={{ marginTop: 4 }}>How often it was right. These lines carry no prices, so this is not a profit.</div></div>
       <div className="drawer-sec"><h4>The idea, and the catch</h4><p className="drawer-why">{data.why}</p></div>
       <div className="drawer-sec">
         <h4>By market</h4>

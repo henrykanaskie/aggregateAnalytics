@@ -15,6 +15,7 @@ import math
 import os
 import threading
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 
 import polars as pl
@@ -1129,12 +1130,24 @@ def engine_props(request: Request, season: int = CURRENT_SEASON, week: int | Non
 
 # --- static frontend --------------------------------------------------------
 
+def _dist_file(path: str) -> Path | None:
+    """The built file a URL path names, or None when it names nothing inside
+    the build. ``path`` is whatever the client sent, percent-decoded, and
+    joining it blindly served any file on the host: ``..`` climbs out, and an
+    absolute path replaces the root outright. Resolving first settles both, and
+    symlinks with them, before the containment check."""
+    root = WEB_DIST.resolve()
+    try:
+        target = (root / path).resolve()
+        return target if target.is_relative_to(root) and target.is_file() else None
+    except (OSError, ValueError):       # a name too long, or a null byte
+        return None
+
+
+def spa(path: str):
+    return FileResponse(_dist_file(path) or WEB_DIST / "index.html")
+
+
 if WEB_DIST.is_dir():
     app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")
-
-    @app.get("/{path:path}", include_in_schema=False)
-    def spa(path: str):
-        target = WEB_DIST / path
-        if path and target.is_file():
-            return FileResponse(target)
-        return FileResponse(WEB_DIST / "index.html")
+    app.get("/{path:path}", include_in_schema=False)(spa)

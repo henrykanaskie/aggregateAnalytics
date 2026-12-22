@@ -236,6 +236,8 @@ class PropsEngine:
         return cls(season=season, games=games, history=hist, ctx=ctx)
 
     def fits_before(self, week: int) -> dict[str, MarketFit | None]:
+        if self.history.is_empty():
+            return {}       # no graded predictions on this host: nothing to fit
         if week not in self._fits:
             train = self.history.filter(pl.col("week") < week)
             self._fits[week] = {m: _fit(train.filter(pl.col("market") == m))
@@ -246,14 +248,23 @@ class PropsEngine:
     def evaluate(self, start_week: int = 4) -> dict:
         """Walk forward: each week is predicted from a fit on earlier weeks
         only, then graded. Baseline is graded on exactly the same rows."""
-        weeks = sorted(w for w in self.history["week"].unique().to_list() if w >= start_week)
+        weeks = [] if self.history.is_empty() else \
+            sorted(w for w in self.history["week"].unique().to_list() if w >= start_week)
         scored = []
         for w in weeks:
             rows = self.history.filter(pl.col("week") == w)
             scored.append(_predict(rows, self.fits_before(w)))
-        if not scored:
-            return {"model_version": MODEL_VERSION, "weeks": [], "markets": [], "total": {}}
-        s = pl.concat(scored).filter(pl.col("engine_p_over").is_not_null() & (pl.col("actual") != pl.col("line")))
+        s = pl.concat(scored).filter(pl.col("engine_p_over").is_not_null() & (pl.col("actual") != pl.col("line"))) \
+            if scored else pl.DataFrame()
+        if s.is_empty():
+            # The same keys as a full answer, so a reader needs one shape.
+            # ``total`` is None: there is no record, which is not a record of 0.
+            return {
+                "model_version": MODEL_VERSION, "baseline_version": BASELINE_VERSION,
+                "tiers": [{"tier": name, "cut": cut, "n": 0, "hit": None} for name, cut in TIERS],
+                "break_even": BREAK_EVEN, "strong_threshold": STRONG,
+                "total": None, "weeks": [], "markets": [],
+            }
         s = s.with_columns(
             over=pl.col("actual") > pl.col("line"),
             eng_side=pl.col("engine_p_over") >= 0.5,

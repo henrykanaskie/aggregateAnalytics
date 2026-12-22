@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
 import { api, EngineGame, EngineGamesResponse, EngineProp, EnginePropsResponse, PropTier, PropsEvalRow } from "../api";
 import { Monogram, Seg, Spinner, TeamTag } from "../components/common";
 import { fmtLine, fmtPct } from "../lib/format";
@@ -306,6 +306,7 @@ function PropsView({ season, week }: { season: number | null; week: number | nul
   if (q.error && !d) return <div className="panel empty">Could not load the props engine: {q.error}</div>;
   if (!d) return <div className="panel empty"><Spinner /> Projecting props…</div>;
   const ev = d.evaluation.total;
+  const lastWeek = d.evaluation.weeks.at(-1)?.week;
   const live = d.rows.filter((r) => !r.played && r.tier !== null);
   const top = [...live].sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0)).slice(0, 8);
   const tierHit = Object.fromEntries(d.evaluation.tiers.map((t) => [t.tier, t]));
@@ -315,7 +316,7 @@ function PropsView({ season, week }: { season: number | null; week: number | nul
       <div className="pe-ladder">
         <div className="pe-ladder-head">
           <div className="k">Track record by confidence</div>
-          <div className="muted small">Weeks 4 to {d.evaluation.weeks.at(-1)?.week ?? "–"}, each predicted only from earlier weeks, graded against the closing line. Break-even at -110 is {fmtPct(d.break_even, 1)}.</div>
+          <div className="muted small">{lastWeek ? `Weeks 4 to ${lastWeek}, each` : "Each week"} predicted only from earlier weeks, graded against the closing line. The mark is a coin flip (50%). The feed has no prices, so this is how often calls were right, not whether they would have made money.</div>
         </div>
         {(["elite", "strong", "lean"] as PropTier[]).map((t) => {
           const x = tierHit[t];
@@ -324,16 +325,18 @@ function PropsView({ season, week }: { season: number | null; week: number | nul
           return (
             <div key={t} className={`pe-rung tier-${t}`}>
               <TierBadge tier={t} />
-              <div className="bar"><span style={{ width: `${Math.max(0, (pct - 0.45) / 0.2) * 100}%` }} /><i style={{ left: `${((d.break_even - 0.45) / 0.2) * 100}%` }} /></div>
+              <div className="bar"><span style={{ width: `${Math.max(0, (pct - 0.45) / 0.2) * 100}%` }} /><i style={{ left: `${((COIN_FLIP - 0.45) / 0.2) * 100}%` }} /></div>
               <div className="hit">{x?.hit != null ? fmtPct(x.hit, 1) : "–"}</div>
               <div className="muted small">{x?.n.toLocaleString() ?? 0} graded · <b>{n}</b> this week</div>
             </div>
           );
         })}
-        <div className="pe-ladder-foot muted small">Every call: {fmtPct(ev.engine_hit, 1)} (baseline {fmtPct(ev.baseline_hit, 1)}) · avg miss {ev.engine_mae.toFixed(2)} vs the line's {ev.line_mae.toFixed(2)}</div>
+        <div className="pe-ladder-foot muted small">{ev
+          ? <>Every call: {fmtPct(ev.engine_hit, 1)} (baseline {fmtPct(ev.baseline_hit, 1)}) · avg miss {ev.engine_mae.toFixed(2)} vs the line's {ev.line_mae.toFixed(2)}</>
+          : "No track record yet: this server has no graded predictions from enough weeks to score the engine."}</div>
       </div>
 
-      {top.length > 0 && <SectionHead title="Top plays" sub="Highest confidence, games not yet played" />}
+      {top.length > 0 && <SectionHead title="Top plays" sub="Highest confidence, games not yet played. Check the price before reading one as value." />}
       <div className="pe-plays">{top.map((r) => <PlayCard key={r.player_id + r.market} r={r} />)}</div>
 
       <div className="panel">
@@ -363,28 +366,34 @@ function PropsView({ season, week }: { season: number | null; week: number | nul
           ))}</tbody>
         </table></div>
         {rows.length > 300 && <div className="hint" style={{ marginTop: 8 }}>Showing the first 300. Narrow by market or search to see the rest.</div>}
-        {rows.length === 0 && <div className="empty">No props match. {minTier !== "all" && "Try a lower confidence tier."}</div>}
+        {rows.length === 0 && <div className="empty">{d.rows.length === 0
+          ? `No prop predictions have been logged on this server for week ${d.week}.`
+          : <>No props match. {minTier !== "all" && "Try a lower confidence tier."}</>}</div>}
       </div>
 
       <div className="pe-grid">
         <div className="panel">
           <div className="panel-head"><h3>Lean+ calls by week</h3><span className="hint">each week predicted from earlier weeks only</span></div>
-          <WeekHits rows={d.evaluation.weeks} breakEven={d.break_even} />
+          <WeekHits rows={d.evaluation.weeks} />
         </div>
         <div className="panel">
           <div className="panel-head"><h3>By market</h3><span className="hint">confident calls · all calls</span></div>
-          <MarketTable rows={d.evaluation.markets} breakEven={d.break_even} labels={Object.fromEntries(d.rows.map((r) => [r.market, r.market_label]))} />
+          <MarketTable rows={d.evaluation.markets} labels={Object.fromEntries(d.rows.map((r) => [r.market, r.market_label]))} />
         </div>
       </div>
       <div className="panel pe-honest">
         <div className="panel-head"><h3>How it works</h3><span className="hint">{d.model_version} on top of {d.baseline_version}</span></div>
         <p>For each market the engine learns, from every earlier week this season, how far to move off the line toward the baseline projection (recent form times opponent), and how much to adjust for game context from the game engine: a team expected to score more than usual gets more volume, and a team expected to trail throws more and runs less. A second fit turns the projection into an over probability, which is what corrects lopsided stats like sacks and longest rush, where a projected average above the line still lands under more often than not.</p>
         <p>v2 adds what the player's role says: the expected value of the targets and carries he has been getting (less noisy than what he did with them), whether that share is growing or shrinking, and the opportunity left behind when a teammate is ruled out. Line movement was tested and dropped: against the closing line it predicts nothing.</p>
-        <p className="muted small">ESPN's prop feed carries lines but not prices, so hit rates are judged against standard -110 (52.4% to break even). Unders on sacks and similar props are often priced worse than that, so the real edge there is smaller than the hit rate suggests.</p>
+        <p className="muted small">ESPN's prop feed carries lines but not prices, so a hit rate here says how often a call was right and nothing about profit. That matters most in the top tier, which leans on sack unders: books often price those worse than -110, where even a 60% hit rate can lose money.</p>
       </div>
     </>
   );
 }
+
+// What a hit rate is drawn against. Not a break-even: that needs the price of
+// each prop, and the feed these are graded on carries lines without prices.
+const COIN_FLIP = 0.5;
 
 type TierFilter = PropTier | "all";
 const TIER_RANK: Record<PropTier, number> = { lean: 1, strong: 2, elite: 3 };
@@ -436,8 +445,9 @@ function ProbBar({ p }: { p: number | null }) {
   );
 }
 
-function WeekHits({ rows, breakEven }: { rows: (PropsEvalRow & { week: number })[]; breakEven: number }) {
+function WeekHits({ rows }: { rows: (PropsEvalRow & { week: number })[] }) {
   const t = chartTheme();
+  if (!rows.length) return <div className="empty">No graded weeks yet.</div>;
   const data = rows.map((r) => ({ week: r.week, hit: r.strong_hit === null ? null : Math.round(r.strong_hit * 1000) / 10, all: Math.round(r.engine_hit * 1000) / 10, n: r.strong_n }));
   return (
     <ResponsiveContainer width="100%" height={220}>
@@ -445,17 +455,16 @@ function WeekHits({ rows, breakEven }: { rows: (PropsEvalRow & { week: number })
         <CartesianGrid stroke={t.grid} vertical={false} />
         <XAxis dataKey="week" tick={{ fill: t.tick, fontSize: 11 }} stroke={t.axis} />
         <YAxis domain={[40, 70]} ticks={[40, 45, 50, 55, 60, 65, 70]} tick={{ fill: t.tick, fontSize: 11 }} stroke={t.axis} tickFormatter={(v) => `${v}%`} />
-        <ReferenceLine y={breakEven * 100} stroke={t.push} strokeDasharray="4 4" label={{ value: "break-even", fill: t.push, fontSize: 10, position: "insideBottomRight" }} />
+        <ReferenceLine y={COIN_FLIP * 100} stroke={t.push} strokeDasharray="4 4" label={{ value: "coin flip", fill: t.push, fontSize: 10, position: "insideBottomRight" }} />
         <Tooltip contentStyle={t.tooltip} labelFormatter={(l) => `Week ${l}`} formatter={(v: number, k: string) => [k === "n" ? v : `${v}%`, k === "hit" ? "confident calls" : k]} />
-        <Bar dataKey="hit" radius={[3, 3, 0, 0]}>
-          {data.map((x) => <Cell key={x.week} fill={(x.hit ?? 0) >= breakEven * 100 ? t.over : t.under} />)}
-        </Bar>
+        <Bar dataKey="hit" radius={[3, 3, 0, 0]} fill={t.accent} />
       </BarChart>
     </ResponsiveContainer>
   );
 }
 
-function MarketTable({ rows, breakEven, labels }: { rows: (PropsEvalRow & { market: string })[]; breakEven: number; labels: Record<string, string> }) {
+function MarketTable({ rows, labels }: { rows: (PropsEvalRow & { market: string })[]; labels: Record<string, string> }) {
+  if (!rows.length) return <div className="empty">No graded calls yet.</div>;
   const pretty = (m: string) => labels[m] ?? m.replace(/^player_/, "").replace(/_/g, " ");
   return (
     <div className="tbl-wrap"><table className="tbl">
@@ -463,7 +472,7 @@ function MarketTable({ rows, breakEven, labels }: { rows: (PropsEvalRow & { mark
       <tbody>{rows.map((r) => (
         <tr key={r.market}>
           <td className="left">{pretty(r.market)}</td>
-          <td className={`num ${r.strong_n >= 30 && r.strong_hit !== null ? (r.strong_hit > breakEven ? "over" : "under") : "muted"}`}>{r.strong_hit === null ? "–" : `${fmtPct(r.strong_hit, 0)}`}<span className="faint small"> {r.strong_n}</span></td>
+          <td className={`num ${r.strong_n >= 30 && r.strong_hit !== null ? "" : "muted"}`}>{r.strong_hit === null ? "–" : `${fmtPct(r.strong_hit, 0)}`}<span className="faint small"> {r.strong_n}</span></td>
           <td className="num">{fmtPct(r.engine_hit, 0)}</td>
           <td className="num muted">{fmtPct(r.baseline_hit, 0)}</td>
         </tr>

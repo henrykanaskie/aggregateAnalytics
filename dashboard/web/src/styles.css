@@ -1331,7 +1331,7 @@ tr.faint td { opacity: .55; }
 .pe-rung .bar span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: var(--over); transition: width .6s cubic-bezier(.2,.8,.2,1); }
 .pe-rung.tier-elite .bar span { background: linear-gradient(90deg, var(--over), #e6aa3c); }
 .pe-rung .bar i { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--push); border-radius: 2px; }
-.pe-rung .hit { font: 700 20px var(--mono); color: var(--over); text-align: right; letter-spacing: -0.02em; }
+.pe-rung .hit { font: 700 20px var(--mono); color: var(--text); text-align: right; letter-spacing: -0.02em; }
 .pe-ladder-foot { padding-top: 6px; border-top: 1px dashed var(--border); }
 
 .pe-wx { font-size: 11.5px; }
