@@ -26,7 +26,7 @@ dashboard loads. Settings has "Sign out", which clears the cookie.
 |---|---|---|
 | `SITE_PASSWORD` | yes | the password that opens the site. Unset means every gated request answers 503. |
 | `ADMIN_PASSWORD` | before anyone else has it | the password that may also pull lines and write to the log. Unset, or the same string as `SITE_PASSWORD`, means nobody can: those routes answer 503 for everyone. |
-| `SESSION_SECRET` | no | signs the cookie. Defaults to a hash of both passwords, so rotating either signs everyone out. |
+| `SESSION_SECRET` | no | signs the cookie. Defaults to a key derived (slowly, with scrypt) from both passwords, so rotating either signs everyone out. If you set it, rotate it along with the passwords: they no longer end old sessions on their own. |
 | `SESSION_DAYS` | no | cookie lifetime, default 30. |
 
 Set them in the host's dashboard, never in the repo. `.env` is already
@@ -65,6 +65,7 @@ admin".
 
 A gate against strangers. Everyone shares one of two passwords, so the admin
 role says which password was typed and never which person typed it, and the
-failed-attempt throttle (10 per 15 minutes per address) is in-process memory.
+failed-attempt throttle (10 per 15 minutes per address, 100 from everyone
+together) is in-process memory.
 Fine for a private dashboard over HTTPS. Not fine for anything you would mind
 leaking if the password leaked.

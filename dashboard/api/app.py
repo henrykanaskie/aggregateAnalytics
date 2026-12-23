@@ -69,7 +69,10 @@ from ..leagues.router import router as leagues_router
 # not a session that should be able to run up a bill. Every other route here
 # is read-only, which is what makes one extra dependency enough.
 app = FastAPI(title="Aggregate Analytics", version="0.1.0",
-              dependencies=[Depends(require_session)])
+              dependencies=[Depends(require_session)],
+              # FastAPI adds these three outside the dependency above, so they
+              # were open to strangers and listed every route on the site.
+              docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(auth_router)
 # League imports (dashboard/leagues/). Gated like every other route.
 app.include_router(leagues_router)

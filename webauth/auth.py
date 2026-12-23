@@ -29,15 +29,19 @@ SITE_PASSWORD    required. Without it every gated request answers 503.
 ADMIN_PASSWORD   optional, and required before anyone but you has an account.
                  Unset, or equal to SITE_PASSWORD, means no admin session can
                  be issued and the write routes answer 503 for everybody.
-SESSION_SECRET   optional. Signs the cookie. Defaults to a hash of both
-                 passwords, so changing either logs everyone out.
+SESSION_SECRET   optional. Signs the cookie. Defaults to a key derived from
+                 both passwords, so changing either logs everyone out. Set a
+                 long random one if ADMIN_PASSWORD is short enough to guess,
+                 and change it too whenever a password changes: with it set, a
+                 new password no longer ends the old sessions.
 SESSION_DAYS     optional, default 30.
 
 What this is not
 ----------------
 One password shared by everyone is a gate against strangers, not identity: the
 admin role says which password was typed, never which person typed it. The
-failed-attempt throttle is per process and in memory; behind more than one
+failed-attempt throttle (per address, plus one limit for everyone together, so
+a flood of guesses can hold up new sign-ins for a while) is per process and in memory; behind more than one
 instance it is weaker than it looks. Adequate for a private dashboard over
 HTTPS. Not adequate for anything you would mind leaking if the password leaked.
 """
@@ -48,6 +52,7 @@ import hashlib
 import hmac
 import os
 import time
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -62,6 +67,7 @@ EXEMPT_PREFIXES = ("/api/auth/", LOGIN_PATH, "/healthz", "/api/health")
 VIEW, ADMIN = "view", "admin"
 
 MAX_FAILURES = 10          # per client address ...
+MAX_FAILURES_TOTAL = 100   # ... and from everyone together ...
 FAILURE_WINDOW = 15 * 60   # ... within this many seconds -> 429
 
 _LOGIN_HTML = Path(__file__).with_name("login.html")
@@ -97,11 +103,11 @@ def _secret() -> bytes:
     explicit = os.environ.get("SESSION_SECRET")
     if explicit:
         return explicit.encode("utf-8")
-    # The prefix below is not a name, it is the salt this key is derived from,
-    # and it keeps the project's old one on purpose. Change it and every cookie
-    # ever signed stops verifying, so everyone holding a valid session is
-    # bounced to the password box the next time they load a page. It is never
-    # displayed anywhere. Renaming it buys nothing and costs that.
+    # The salt prefix in `_derived_key` keeps the project's old name on
+    # purpose. Change it, or anything else about that derivation, and every
+    # cookie ever signed stops verifying, so everyone holding a valid session
+    # is bounced to the password box the next time they load a page. It is
+    # never displayed anywhere. Renaming it buys nothing and costs that.
     #
     # The admin password is mixed in, and this is the load-bearing part of the
     # role gate rather than a flourish. Every viewer knows SITE_PASSWORD: it is
@@ -114,8 +120,16 @@ def _secret() -> bytes:
     # ADMIN_PASSWORD changes the key, exactly as rotating SITE_PASSWORD does.
     # That is the right trade, and it is the only way to revoke a live admin
     # cookie without an explicit SESSION_SECRET.
-    return hashlib.sha256(b"nfl_predictor.session:" + _password().encode("utf-8")
-                          + b":" + _admin_password().encode("utf-8")).digest()
+    return _derived_key(_password(), _admin_password())
+
+
+@lru_cache(maxsize=4)
+def _derived_key(site: str, admin: str) -> bytes:
+    """scrypt, not a plain hash, so working back from a signed cookie to a
+    password costs tens of milliseconds and 16 MB a guess. The server pays it
+    once per process."""
+    return hashlib.scrypt(admin.encode("utf-8"), salt=b"nfl_predictor.session:" + site.encode("utf-8"),
+                          n=2**14, r=8, p=1, dklen=32)
 
 
 def _session_seconds() -> int:
@@ -211,6 +225,9 @@ async def require_admin(request: Request) -> None:
 # --- throttle -------------------------------------------------------------------
 
 def _client(request: Request) -> str:
+    """Who to count failures against. The header's first entry is whatever the
+    client wrote, so it stops one careless visitor locking out the rest and
+    nothing more; ``MAX_FAILURES_TOTAL`` is the limit a guesser cannot dodge."""
     fwd = request.headers.get("x-forwarded-for")
     if fwd:
         return fwd.split(",")[0].strip()
@@ -218,9 +235,16 @@ def _client(request: Request) -> str:
 
 
 def _too_many_failures(key: str, now: float) -> bool:
-    recent = [t for t in _failures.get(key, []) if now - t < FAILURE_WINDOW]
-    _failures[key] = recent
-    return len(recent) >= MAX_FAILURES
+    # Expired entries go for every address, or a guesser who changes his each
+    # time grows this for as long as the process lives.
+    for k, times in list(_failures.items()):
+        recent = [t for t in times if now - t < FAILURE_WINDOW]
+        if recent:
+            _failures[k] = recent
+        else:
+            del _failures[k]
+    return (len(_failures.get(key, ())) >= MAX_FAILURES
+            or sum(map(len, _failures.values())) >= MAX_FAILURES_TOTAL)
 
 
 def _record_failure(key: str, now: float) -> None:

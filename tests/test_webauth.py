@@ -354,3 +354,41 @@ def test_spa_never_leaves_the_build_directory(spa_client):
     for path in escapes:
         r = c.get(path)
         assert (r.status_code, r.text) == (200, "INDEX"), f"{path[:60]} left the build directory"
+
+
+# --- throttle, against a client that writes its own address ------------------------
+
+def _guess(client, n: int) -> int:
+    return client.post("/api/auth/login", json={"password": "no"},
+                       headers={"x-forwarded-for": f"10.0.{n // 250}.{n % 250}"}).status_code
+
+
+def test_changing_the_forwarded_address_does_not_escape_the_throttle(client):
+    codes = [_guess(client, n) for n in range(auth.MAX_FAILURES_TOTAL + 5)]
+    assert codes[:auth.MAX_FAILURES_TOTAL] == [401] * auth.MAX_FAILURES_TOTAL
+    assert set(codes[auth.MAX_FAILURES_TOTAL:]) == {429}
+    assert len(auth._failures) <= auth.MAX_FAILURES_TOTAL
+
+
+def test_the_throttle_forgets_old_failures_and_their_addresses(monkeypatch):
+    auth.reset_throttle()
+    for n in range(auth.MAX_FAILURES_TOTAL):
+        auth._record_failure(f"a{n}", now=1000.0)
+    assert auth._too_many_failures("new", now=1001.0)
+    assert not auth._too_many_failures("new", now=1001.0 + auth.FAILURE_WINDOW)
+    assert auth._failures == {}
+
+
+def test_the_default_key_is_not_a_plain_hash_of_the_passwords(monkeypatch):
+    import hashlib
+    monkeypatch.setenv("SITE_PASSWORD", PW)
+    monkeypatch.setenv("ADMIN_PASSWORD", ADMIN_PW)
+    monkeypatch.delenv("SESSION_SECRET", raising=False)
+    fast = hashlib.sha256(b"nfl_predictor.session:" + PW.encode() + b":" + ADMIN_PW.encode()).digest()
+    assert auth._secret() != fast
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"])
+def test_the_api_docs_are_not_served(dashboard_client, path):
+    r = dashboard_client.get(path)
+    assert r.status_code in (401, 404)       # 401 when the built SPA's catch-all exists
