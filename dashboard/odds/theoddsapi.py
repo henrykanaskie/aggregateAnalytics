@@ -75,12 +75,19 @@ def usage() -> dict | None:
 
 def _get(path: str, **params) -> tuple[list | dict, requests.structures.CaseInsensitiveDict]:
     params["apiKey"] = _key()
-    r = requests.get(f"{BASE}/{path}", params=params, timeout=TIMEOUT)
+    # The key travels in the URL, and requests puts the URL in the text of the
+    # exceptions it raises. That text reaches the API response, the run log and
+    # feed_status.json, which is committed, so none of it may leave here.
+    try:
+        r = requests.get(f"{BASE}/{path}", params=params, timeout=TIMEOUT)
+    except requests.RequestException as exc:
+        raise OddsApiError(f"The Odds API could not be reached ({type(exc).__name__}).") from None
     if r.status_code == 401:
         raise OddsApiError("The Odds API rejected the key (401).")
     if r.status_code == 429:
         raise OddsApiError("The Odds API quota is exhausted (429).")
-    r.raise_for_status()
+    if not r.ok:
+        raise OddsApiError(f"The Odds API answered {r.status_code}.")
     return r.json(), r.headers
 
 

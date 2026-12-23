@@ -171,3 +171,28 @@ def test_grading_keeps_licensed_rows_out_of_the_public_file(tmp_path, monkeypatc
     # The site still reads both.
     assert sorted(grading.graded_lines(2026)["source"].to_list()) == ["espn", "oddsapi", "sgo"]
     assert grading.graded_weeks(2026) == {3}
+
+
+@pytest.mark.parametrize("status", [None, 401, 422, 429, 500])
+def test_an_odds_api_failure_never_carries_the_key(offline, monkeypatch, status):
+    """The key is a query parameter and requests writes the URL into its error
+    text. That text is served to viewers and committed in feed_status.json."""
+    import traceback
+
+    import requests
+
+    from dashboard.odds import theoddsapi
+    monkeypatch.setattr(theoddsapi, "odds_api_key", lambda: "SECRETKEY")
+
+    def get(url, params=None, timeout=None):
+        full = requests.Request("GET", url, params=params).prepare().url
+        if status is None:
+            raise requests.ConnectionError(f"Max retries exceeded with url: {full}")
+        r = requests.Response()
+        r.status_code, r.url, r.reason = status, full, "nope"
+        return r
+
+    monkeypatch.setattr(theoddsapi.requests, "get", get)
+    with pytest.raises(theoddsapi.OddsApiError) as e:
+        theoddsapi._get("sports/x/events")
+    assert "SECRETKEY" not in "".join(traceback.format_exception(e.value))
