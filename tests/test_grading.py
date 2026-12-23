@@ -132,6 +132,17 @@ def test_a_prediction_logged_after_kickoff_is_dropped():
     assert kept["pred"].to_list() == [1.0, 4.0] and kept.columns == df.columns
 
 
+def test_the_prediction_log_reads_without_a_schedule(monkeypatch):
+    from dashboard import predictions
+
+    def missing():
+        raise FileNotFoundError("schedules")
+
+    monkeypatch.setattr(predictions, "kickoffs", missing)
+    df = pl.DataFrame({"game_id": ["g"], "logged_at": [KICK.replace(tzinfo=None)]})
+    assert predictions.before_kickoff(df).equals(df)
+
+
 def test_the_baseline_refuses_games_that_have_started(tmp_path, monkeypatch):
     from dashboard.stats import projection
     log = tmp_path / "prop_predictions.parquet"

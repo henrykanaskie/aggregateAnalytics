@@ -64,7 +64,11 @@ def before_kickoff(df: pl.DataFrame, kicks: pl.DataFrame | None = None) -> pl.Da
     and some early ones were made that way. ``logged_at`` is naive UTC."""
     if df.is_empty():
         return df
-    kicks = kickoffs() if kicks is None else kicks
+    if kicks is None:
+        try:
+            kicks = kickoffs()
+        except FileNotFoundError:       # no schedule on this host to judge by
+            return df
     late = pl.col("logged_at").dt.replace_time_zone("UTC") >= pl.col("kickoff")
     return (df.join(kicks.select("game_id", "kickoff"), on="game_id", how="left", maintain_order="left")
             .filter(~late.fill_null(False)).drop("kickoff"))
