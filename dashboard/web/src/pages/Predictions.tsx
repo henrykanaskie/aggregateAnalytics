@@ -24,7 +24,7 @@ export default function Predictions() {
         <div>
           <div className="pe-eyebrow">Prediction engines · {meta?.season ?? ""}</div>
           <h1>Predictions</h1>
-          <p className="muted">Two models, one page. A game engine (team ratings, adjusted for who is starting at quarterback) calls every winner, margin and score. A props engine corrects the baseline projection with the game engine's view of each matchup, then puts a probability on every line. Both are graded only on weeks they had not seen.</p>
+          <p className="muted">Two models, one page. A game engine (team ratings, adjusted for who is starting at quarterback) calls every winner, margin and score. A props engine corrects the baseline projection with the game engine's view of each matchup, then puts a probability on every line. Each week is judged from earlier weeks only.</p>
         </div>
         <div className="pe-hero-controls">
           <Seg value={view} onChange={setView} options={[{ v: "games", l: "Games" }, { v: "props", l: "Player props" }]} />
@@ -59,8 +59,8 @@ function GamesView({ q }: { q: { data: EngineGamesResponse | null; loading: bool
   return (
     <>
       <div className="pe-tiles">
-        <Tile k="Winners this season" v={n ? `${su}-${n - su}` : "–"} s={n ? `${fmtPct(su / n)} straight up` : "no games yet"} tone={n && su / n > 0.6 ? "over" : ""} />
-        <Tile k="Against the spread" v={aw + al ? `${aw}-${al}${ap ? `-${ap}` : ""}` : "–"} s={aw + al ? `${fmtPct(aw / (aw + al), 1)} · break-even 52.4%` : ""} tone={aw + al && aw / (aw + al) > 0.524 ? "over" : "under"} />
+        <Tile k="Winners this season" v={n ? `${su}-${n - su}` : "–"} s={n ? `${fmtPct(su / n)} straight up · reconstructed` : "no games yet"} tone={n && su / n > 0.6 ? "over" : ""} />
+        <Tile k="Against the spread" v={aw + al ? `${aw}-${al}${ap ? `-${ap}` : ""}` : "–"} s={aw + al ? `${fmtPct(aw / (aw + al), 1)} · break-even 52.4% · reconstructed` : ""} tone={aw + al && aw / (aw + al) > 0.524 ? "over" : "under"} />
         <Tile k={`Backtest since ${d.backtest.since}`} v={fmtPct(bt.straight_up, 1)} s={`${bt.games.toLocaleString()} games, winners called`} />
         <Tile k="Avg miss on margin" v={`${bt.mae.toFixed(1)} pts`} s={`the market misses by ${bt.market_mae.toFixed(1)}`} />
         <Tile k="QB changes this week" v={String(qbAlerts)} s="starters below the team's usual" tone={qbAlerts ? "warn" : ""} />
@@ -91,6 +91,7 @@ function GamesView({ q }: { q: { data: EngineGamesResponse | null; loading: bool
       <div className="panel pe-honest">
         <div className="panel-head"><h3>The honest part</h3><span className="hint">{d.model_version} · σ {d.sigma}</span></div>
         <p>Since {d.backtest.since} the engine has called <b>{fmtPct(bt.straight_up, 1)}</b> of winners, but against the spread it is <b>{fmtPct(bt.ats_wins / bt.ats_n, 1)}</b> ({bt.ats_wins.toLocaleString()} of {bt.ats_n.toLocaleString()}), short of the 52.4% that beats standard pricing. The closing line misses the final margin by {bt.market_mae.toFixed(2)} points on average; the engine misses by {bt.mae.toFixed(2)}. Read an edge as "the engine disagrees here, look closer", not as a bet. Where it earns its keep: predicted scores, weeks before lines are posted, and flagging when a backup quarterback moves a game.</p>
+        <p>This season's record is reconstructed: today's engine run back over the weeks already played, with the quarterbacks who actually started. It is not a log of picks made before kickoff. Each game is rated only from earlier ones, but how much a quarterback change counts and how spread out results are were fitted on many of these same seasons, so the backtest is slightly flattering.</p>
         <div className="tbl-wrap"><table className="tbl">
           <thead><tr><th className="left">Season</th><th>Games</th><th>Winners</th><th>ATS</th><th>Edge 3+ ATS</th><th>Miss</th><th>Market miss</th></tr></thead>
           <tbody>{[...d.backtest.by_season].reverse().map((s) => (

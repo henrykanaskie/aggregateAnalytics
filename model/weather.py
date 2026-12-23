@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -73,8 +74,8 @@ def forecasts(games: pl.DataFrame) -> dict[str, dict]:
     games kicking off within the forecast window (16 days)."""
     cache = _load_cache()
     now = datetime.now(timezone.utc)
-    dirty = False
     out: dict[str, dict] = {}
+    stale: list[tuple[str, float, float, datetime]] = []
     for g in games.iter_rows(named=True):
         sid, ko = g.get("stadium_id"), g.get("kickoff")
         if g.get("played") or sid not in STADIUMS or ko is None:
@@ -85,15 +86,20 @@ def forecasts(games: pl.DataFrame) -> dict[str, dict]:
         if hit and now.timestamp() - hit.get("fetched", 0) < CACHE_SECONDS:
             out[g["game_id"]] = hit
             continue
-        f = _fetch(*STADIUMS[sid], ko)
-        if f is not None:
-            f |= {"fetched": now.timestamp(), "source": "forecast"}
-            cache[g["game_id"]] = f
-            out[g["game_id"]] = f
-            dirty = True
-        elif hit:
-            out[g["game_id"]] = hit
-    if dirty:
+        if hit:
+            out[g["game_id"]] = hit     # better than nothing if the refresh fails
+        stale.append((g["game_id"], *STADIUMS[sid], ko))
+    if not stale:
+        return out
+    # All at once: the page waits on this, and one after another a slow service
+    # cost sixteen timeouts in a row instead of one.
+    with ThreadPoolExecutor(max_workers=len(stale)) as pool:
+        fetched = list(pool.map(lambda s: _fetch(*s[1:]), stale))
+    fresh = {s[0]: f | {"fetched": now.timestamp(), "source": "forecast"}
+             for s, f in zip(stale, fetched) if f is not None}
+    if fresh:
+        out |= fresh
+        cache |= fresh
         try:
             CACHE.parent.mkdir(parents=True, exist_ok=True)
             CACHE.write_text(json.dumps(cache))

@@ -154,8 +154,11 @@ class GameEngine:
 
     # --------------------------------------------------------------- backtest
     def backtest(self, since: int = 2010) -> dict:
-        """Season-by-season record. Elo is causal, so every season here is a
-        true out-of-sample forecast given the known starter."""
+        """Season-by-season record. The ratings are causal: each game is rated
+        from earlier games only, given the known starter. The constants are
+        not. ``POINTS_PER_EPA`` was fitted on 2010-2025 and ``sigma`` on every
+        season from ``SIGMA_FROM``, so treat this as slightly optimistic rather
+        than as a clean out-of-sample test."""
         p = self.rated.filter((pl.col("season") >= since) & pl.col("played"))
         p = p.with_columns(
             err=(pl.col("pred_margin") - pl.col("margin")).abs(),

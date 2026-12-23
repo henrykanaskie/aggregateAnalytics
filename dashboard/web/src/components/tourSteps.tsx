@@ -397,7 +397,7 @@ const PREDICTIONS: Step[] = [
   {
     where: () => "/predictions", sel: '[data-tour="predictions-games"]',
     title: "Two engines, one page",
-    body: () => <>Games: each game's winner, predicted score and win probability beside the number the books are offering, with a flag when a backup quarterback starts. Switch to player props for a probability on every line. Both are graded only on weeks they had not yet seen.</>,
+    body: () => <>Games: each game's winner, predicted score and win probability beside the number the books are offering, with a flag when a backup quarterback starts. Switch to player props for a probability on every line. Each week is judged from earlier weeks only.</>,
   },
 ];
 

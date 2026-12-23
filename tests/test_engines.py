@@ -125,3 +125,36 @@ def test_props_evaluation_keeps_its_shape_with_nothing_to_score(history):
 
 def test_props_fits_are_empty_without_history():
     assert _bare_engine(pl.DataFrame()).fits_before(5) == {}
+
+
+# --- forecasts (no cache, no network) ------------------------------------------------
+
+def test_forecasts_are_fetched_together_and_survive_a_failure(tmp_path, monkeypatch):
+    """The predictions page waits on this. Every open-air game is asked for at
+    once, and a refresh that fails keeps the last forecast."""
+    import json
+    import threading
+    from datetime import datetime, timedelta, timezone
+
+    from model import weather as wx
+    now = datetime.now(timezone.utc)
+    sids = list(wx.STADIUMS)[:4]
+    slate = pl.DataFrame({"game_id": [f"g{i}" for i in range(4)], "stadium_id": sids,
+                          "kickoff": [now + timedelta(days=1)] * 4, "played": [False] * 4})
+    cache = tmp_path / "w.json"
+    old = {"wind": 3.0, "fetched": now.timestamp() - wx.CACHE_SECONDS - 1}
+    cache.write_text(json.dumps({"g3": old}))
+    monkeypatch.setattr(wx, "CACHE", cache)
+    together = threading.Barrier(4, timeout=5)       # breaks unless all four overlap
+
+    def fetch(lat, lon, when):
+        together.wait()
+        return None if (lat, lon) == wx.STADIUMS[sids[3]] else {"wind": lat}
+
+    monkeypatch.setattr(wx, "_fetch", fetch)
+    out = wx.forecasts(slate)
+    assert out["g0"]["wind"] == wx.STADIUMS[sids[0]][0] and out["g0"]["source"] == "forecast"
+    assert out["g3"]["wind"] == 3.0
+    # The next call is answered from the cache, except the one that failed.
+    monkeypatch.setattr(wx, "_fetch", lambda *a: None)
+    assert set(wx.forecasts(slate)) == {"g0", "g1", "g2", "g3"}
