@@ -9,6 +9,7 @@ from functools import lru_cache
 import polars as pl
 
 from nfl.data import RAW_DIR, scan
+from nfl.games import load_games
 
 from ..config import CURRENT_SEASON
 
@@ -58,6 +59,11 @@ def schedule(season: int) -> pl.DataFrame:
         .sort(["week", "gameday", "gametime"])
         .collect()
     )
+
+
+def kickoffs(season: int | None = None) -> pl.DataFrame:
+    """``game_id, kickoff`` (UTC) from the schedule, one season or all."""
+    return load_games(seasons=None if season is None else [season]).select("game_id", "kickoff")
 
 
 def current_week(season: int = CURRENT_SEASON) -> int:

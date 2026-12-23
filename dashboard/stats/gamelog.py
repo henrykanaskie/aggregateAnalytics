@@ -262,11 +262,20 @@ def availability(df: pl.DataFrame) -> dict[str, int]:
     return {k: int(v) for k, v in counts.items()}
 
 
-def recent_values(player_ids: list[str], stat_keys: list[str], seasons: list[int]) -> dict[str, dict[str, list]]:
+def _earlier(before: tuple[int, int] | None) -> pl.Expr:
+    """Rows strictly before ``(season, week)``; everything when it is None."""
+    if before is None:
+        return pl.lit(True)
+    season, week = before
+    return (pl.col("season") < season) | ((pl.col("season") == season) & (pl.col("week") < week))
+
+
+def recent_values(player_ids: list[str], stat_keys: list[str], seasons: list[int],
+                  before: tuple[int, int] | None = None) -> dict[str, dict[str, list]]:
     """Batch version for the odds board: ``{player_id: {stat: [values...]}}``
     ordered oldest to newest, regular season and playoffs alike. Only stats
     derivable from ``player_stats_week`` are supported; anything else comes
-    back as an empty list."""
+    back as an empty list. ``before=(season, week)`` keeps earlier games only."""
     base_keys = {s.key for s in STATS if s.expr is None and s.key in RAW_STAT_COLUMNS}
     derived = {s.key: s.expr for s in STATS if s.expr is not None}
     wanted = [k for k in stat_keys if k in base_keys or k in derived]
@@ -274,7 +283,7 @@ def recent_values(player_ids: list[str], stat_keys: list[str], seasons: list[int
         return {}
     lf = (
         scan("player_stats_week")
-        .filter(pl.col("season").is_in(seasons) & pl.col("player_id").is_in(player_ids))
+        .filter(pl.col("season").is_in(seasons) & pl.col("player_id").is_in(player_ids) & _earlier(before))
         .select(["player_id", "season", "week"] + RAW_STAT_COLUMNS)
         .with_columns([derived[k].alias(k) for k in wanted if k in derived])
         .sort(["season", "week"])
@@ -291,15 +300,17 @@ def recent_values(player_ids: list[str], stat_keys: list[str], seasons: list[int
     return out
 
 
-def recent_longest(player_ids: list[str], seasons: list[int]) -> dict[str, dict[str, list]]:
+def recent_longest(player_ids: list[str], seasons: list[int],
+                   before: tuple[int, int] | None = None) -> dict[str, dict[str, list]]:
     """Batch longest-play values (from play-by-play) for the board's form
     columns: ``{player_id: {"long_reception": [...], "long_rush": [...],
-    "long_completion": [...]}}`` ordered oldest to newest. One scan."""
+    "long_completion": [...]}}`` ordered oldest to newest. One scan.
+    ``before`` as in :func:`recent_values`."""
     if not player_ids:
         return {}
     pbp = (
         scan("pbp")
-        .filter(pl.col("season").is_in(seasons))
+        .filter(pl.col("season").is_in(seasons) & _earlier(before))
         .select("game_id", "season", "week", "receiver_player_id", "rusher_player_id", "passer_player_id",
                 "receiving_yards", "rushing_yards", "passing_yards", "complete_pass")
     )

@@ -27,6 +27,7 @@ import polars as pl
 from nfl.data import PRED_PATH
 
 from .config import PROP_PRED_PATH
+from .odds.common import kickoffs
 
 PROP_PRED_SCHEMA = {
     "logged_at": pl.Datetime, "model_version": pl.String, "season": pl.Int64, "week": pl.Int64,
@@ -55,4 +56,15 @@ def prop_predictions(season: int | None = None, week: int | None = None) -> pl.D
         df = df.filter(pl.col("season") == season)
     if week is not None:
         df = df.filter(pl.col("week") == week)
-    return df.sort("logged_at").group_by(["player_id", "market", "model_version"], maintain_order=True).last()
+    return before_kickoff(df).sort("logged_at").group_by(["player_id", "market", "model_version"], maintain_order=True).last()
+
+
+def before_kickoff(df: pl.DataFrame, kicks: pl.DataFrame | None = None) -> pl.DataFrame:
+    """Drop rows logged once their game had started: those are not predictions,
+    and some early ones were made that way. ``logged_at`` is naive UTC."""
+    if df.is_empty():
+        return df
+    kicks = kickoffs() if kicks is None else kicks
+    late = pl.col("logged_at").dt.replace_time_zone("UTC") >= pl.col("kickoff")
+    return (df.join(kicks.select("game_id", "kickoff"), on="game_id", how="left", maintain_order="left")
+            .filter(~late.fill_null(False)).drop("kickoff"))

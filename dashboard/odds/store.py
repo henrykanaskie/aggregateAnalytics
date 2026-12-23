@@ -17,6 +17,8 @@ from pathlib import Path
 
 import polars as pl
 
+from nfl.data import write_parquet
+
 from ..config import GAMES_DIR, PROPS_DIR
 
 PROP_SCHEMA: dict[str, pl.DataType] = {
@@ -90,7 +92,7 @@ def _write(rows: list[dict], schema: dict, directory: Path, source: str, pulled_
         return None
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{pulled_at:%Y%m%dT%H%M%SZ}_{source}.parquet"
-    df.write_parquet(path, compression="zstd")
+    write_parquet(df, path)
     return path
 
 
@@ -148,6 +150,20 @@ GAME_KEYS = ["source", "book", "game_id", "market", "side"]
 def latest_props(season: int | None = None, week: int | None = None, include_sample: bool = False) -> pl.DataFrame:
     """Newest row per (source, book, game, market, player, side)."""
     return _latest(scan_props(), PROP_KEYS, season, week, include_sample)
+
+
+def closing_props(season: int, week: int, kickoffs: pl.DataFrame, include_sample: bool = False) -> pl.DataFrame:
+    """:func:`latest_props` as it stood at kickoff: the newest row per prop
+    among those pulled before the game started. The feed keeps answering for a
+    while after kickoff, and those rows are not closing lines.
+
+    ``kickoffs`` is ``game_id, kickoff`` in UTC (:func:`common.kickoffs`). A
+    game it does not cover falls back to the feed's own start time."""
+    feed = (pl.col("commence_time").str.slice(0, 16)
+            .str.to_datetime("%Y-%m-%dT%H:%M", time_unit="us", strict=False).dt.replace_time_zone("UTC"))
+    lf = (scan_props().join(kickoffs.lazy().select("game_id", "kickoff"), on="game_id", how="left")
+          .filter(pl.col("pulled_at") < pl.coalesce("kickoff", feed)).drop("kickoff"))
+    return _latest(lf, PROP_KEYS, season, week, include_sample)
 
 
 def latest_games(season: int | None = None, week: int | None = None, include_sample: bool = False) -> pl.DataFrame:

@@ -3,6 +3,8 @@ parquet cache; this is the scheduling logic around it, which does not."""
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import polars as pl
 import pytest
 
@@ -86,3 +88,75 @@ def test_a_signal_opens_to_the_lines_behind_its_rate(monkeypatch):
         assert d["n"] == s[sid]["n"] and d["hits"] / d["n"] == pytest.approx(s[sid]["hit_rate"])
     assert (grading.signal_lines("l10_over")["n"], grading.signal_lines("l10_over")["hits"]) == (3, 2)
     assert grading.signal_lines("nope") is None
+
+
+# --- kickoff cutoffs ----------------------------------------------------------------
+
+KICK = datetime(2026, 9, 13, 17, 0, tzinfo=timezone.utc)
+
+
+def _kicks(*games) -> pl.DataFrame:
+    return pl.DataFrame({"game_id": list(games), "kickoff": [KICK] * len(games)},
+                        schema={"game_id": pl.String, "kickoff": pl.Datetime("us", "UTC")})
+
+
+def test_the_closing_line_is_the_last_one_before_kickoff(tmp_path, monkeypatch):
+    from dashboard.odds import store
+    monkeypatch.setattr(store, "PROPS_DIR", tmp_path)
+
+    def snap(hours: float, **lines):
+        at = KICK + timedelta(hours=hours)
+        store.write_props([{"pulled_at": at, "source": "espn", "book": "draftkings", "season": 2026, "week": 1,
+                            "game_id": g, "commence_time": "2026-09-13T17:00Z", "market": "player_receptions",
+                            "player_name": "P", "player_id": "p", "side": "Over", "line": ln}
+                           for g, ln in lines.items()], "espn", at)
+
+    snap(-48, known=4.5, unlisted=4.5)
+    snap(-2, known=5.5, unlisted=5.5)
+    snap(0, known=6.5, unlisted=6.5)      # at kickoff is already too late
+    snap(3, known=9.5, unlisted=9.5, live_only=9.5)
+    got = store.closing_props(2026, 1, _kicks("known", "live_only"))
+    # A game the schedule does not list falls back to the feed's start time.
+    assert dict(zip(got["game_id"], got["line"])) == {"known": 5.5, "unlisted": 5.5}
+    assert set(got.columns) == set(store.PROP_SCHEMA)
+    # What the live pages show is unchanged: the newest row, whenever it came.
+    assert set(store.latest_props(2026, 1)["line"]) == {9.5}
+
+
+def test_a_prediction_logged_after_kickoff_is_dropped():
+    from dashboard.predictions import before_kickoff
+    naive = KICK.replace(tzinfo=None)
+    df = pl.DataFrame({"game_id": ["g", "g", "g", "unlisted"], "pred": [1.0, 2.0, 3.0, 4.0],
+                       "logged_at": [naive - timedelta(hours=1), naive, naive + timedelta(hours=5), naive]})
+    kept = before_kickoff(df, _kicks("g"))
+    assert kept["pred"].to_list() == [1.0, 4.0] and kept.columns == df.columns
+
+
+def test_the_baseline_refuses_games_that_have_started(tmp_path, monkeypatch):
+    from dashboard.stats import projection
+    log = tmp_path / "prop_predictions.parquet"
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(projection, "PROP_PRED_PATH", log)
+    monkeypatch.setattr(projection, "kickoffs", lambda season: pl.DataFrame(
+        {"game_id": ["later", "started", "unknown"], "kickoff": [now + timedelta(hours=1), now - timedelta(hours=1), None]},
+        schema={"game_id": pl.String, "kickoff": pl.Datetime("us", "UTC")}))
+    rows = [{"game_id": g, "player_id": g, "market": "player_receptions", "kind": "ou", "consensus": 4.5,
+             "proj": {"value": 5.0, "p_over": 0.6, "n": 5, "factor": 1.0, "sd": 1.0}}
+            for g in ("later", "started", "unknown", "not on the schedule")]
+    assert projection.log_baseline(rows, 2026, 1) == 1
+    assert pl.read_parquet(log)["game_id"].to_list() == ["later"]
+
+
+@pytest.mark.needs_data
+def test_a_projection_ignores_the_week_it_projects_and_later():
+    """Run after the fact, it must say what it would have said at the time."""
+    from dashboard.stats import gamelog
+    from nfl.data import scan
+    pid = (scan("player_stats_week").filter((pl.col("season") == 2025) & (pl.col("week") <= 10) & (pl.col("receptions") > 0))
+           .group_by("player_id").len().sort("len", "player_id", descending=True).collect()["player_id"][0])
+    got = gamelog.recent_values([pid], ["receptions"], [2024, 2025], before=(2025, 8))[pid]
+    keys = list(zip(got["_season"], got["_week"]))
+    assert keys and max(keys) < (2025, 8)
+    full = gamelog.recent_longest([pid], [2025])[pid]["long_reception"]
+    early = gamelog.recent_longest([pid], [2025], before=(2025, 8))[pid]["long_reception"]
+    assert early == full[:len(early)] and len(early) < len(full)

@@ -16,7 +16,10 @@ from statistics import mean
 
 import polars as pl
 
+from nfl.data import write_parquet
+
 from ..config import PROP_PRED_PATH
+from ..odds.common import kickoffs
 from ..odds.markets import BY_KEY
 from .blend import dvp_blended
 from .context import DVP_STATS, dvp_table
@@ -95,16 +98,16 @@ def project_rows(rows: list[dict], season: int, week: int) -> None:
         return
     stats = sorted({s for ss in by_player.values() for s in ss})
     seasons = [season - 1, season]
-    vals = recent_values(list(by_player), stats, seasons)
+    # Only games before this one count, whenever the projection is run.
+    vals = recent_values(list(by_player), stats, seasons, before=(season, week))
     long_players = [p for p, ss in by_player.items() if any(s.startswith("long_") for s in ss)]
-    for pid, d in recent_longest(long_players, seasons).items():
+    for pid, d in recent_longest(long_players, seasons, before=(season, week)).items():
         vals.setdefault(pid, {}).update(d)
     for r in rows:
         r["proj"] = None
         pv = vals.get(r.get("player_id") or "")
         if not pv or r["stat"] not in pv:
             continue
-        # Only games before this one count.
         series = [v for v in pv[r["stat"]] if v is not None][-N_GAMES:]
         if len(series) < 3:
             continue
@@ -131,7 +134,11 @@ def project_rows(rows: list[dict], season: int, week: int) -> None:
 def log_baseline(rows: list[dict], season: int, week: int) -> int:
     """Append the baseline projections to the shared prediction log, one row
     per player-market, so the grader scores them alongside the model. Skips
-    rows already logged for this season/week/version."""
+    rows already logged for this season/week/version, and rows whose game has
+    started or whose kickoff is unknown: neither can be called a prediction."""
+    now = datetime.now(timezone.utc)
+    upcoming = set(kickoffs(season).filter(pl.col("kickoff") > now)["game_id"].to_list())
+    rows = [r for r in rows if r.get("game_id") in upcoming]
     new = [
         {"logged_at": datetime.now(timezone.utc).replace(tzinfo=None), "model_version": MODEL_VERSION,
          "season": season, "week": week, "game_id": r["game_id"], "player_id": r["player_id"], "market": r["market"],
@@ -155,5 +162,5 @@ def log_baseline(rows: list[dict], season: int, week: int) -> int:
     else:
         added = df.height
     PROP_PRED_PATH.parent.mkdir(parents=True, exist_ok=True)
-    df.write_parquet(PROP_PRED_PATH)
+    write_parquet(df, PROP_PRED_PATH)
     return added

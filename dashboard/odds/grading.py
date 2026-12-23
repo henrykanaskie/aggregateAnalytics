@@ -1,7 +1,7 @@
 """Grade posted lines and logged predictions against what actually happened.
 
-For each week: take the last snapshot of every over/under line (the closing
-line as far as the store knows), look up the player's actual stat in the box
+For each week: take the last snapshot of every over/under line pulled before
+its game kicked off (the closing line as far as the store knows), look up the player's actual stat in the box
 score, and record over / under / push per book. Do the same for every row in
 the prediction log (baseline and model alike). Results are written per week
 to ``data/odds/graded/`` and summarised by book, market, signal and model.
@@ -37,8 +37,9 @@ from nfl.data import scan
 from ..config import CURRENT_SEASON, ODDS_DIR
 from ..stats.catalog import RAW_STAT_COLUMNS, STATS
 from ..stats.gamelog import recent_longest, recent_values
+from .common import kickoffs
 from .markets import BY_KEY
-from .store import LICENSED_SOURCES, latest_props, scan_props
+from .store import LICENSED_SOURCES, closing_props, scan_props
 
 GRADED_DIR = ODDS_DIR / "graded"
 #: Graded lines from licensed feeds (store.LICENSED_SOURCES). Same file names,
@@ -86,7 +87,7 @@ def _form_before(player_ids: list[str], stats: list[str], season: int, week: int
 
 
 def grade_week(season: int, week: int, write: bool = True, include_sample: bool = False) -> pl.DataFrame:
-    latest = latest_props(season, week, include_sample)
+    latest = closing_props(season, week, kickoffs(season), include_sample)
     if latest.is_empty():
         return pl.DataFrame()
     latest = latest.filter(pl.col("player_id").is_not_null() & pl.col("game_id").is_not_null())
