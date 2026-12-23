@@ -43,6 +43,9 @@ SUBDIR = "data/odds"
 #: snapshots. Everything else under ``data/odds`` is a single live file and is
 #: never pruned.
 SNAPSHOT_DIRS = ("props", "games")
+#: Seconds a stalled connection may hold up a sync. Without a limit one hung
+#: download stopped every later sync until the process was restarted.
+TIMEOUT = 30
 STATE: dict = {"last_sync": None, "files": 0, "removed": 0, "last_error": None}
 
 
@@ -55,7 +58,7 @@ def _headers(accept: str) -> dict[str, str]:
 
 
 def _get(url: str, accept: str) -> bytes:
-    with urllib.request.urlopen(urllib.request.Request(url, headers=_headers(accept))) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, headers=_headers(accept)), timeout=TIMEOUT) as r:
         return r.read()
 
 
@@ -180,10 +183,15 @@ def sync(
         if local.exists() and local.stat().st_size == f["size"] and (_snapshot(rel) or _blob_sha(local) == f.get("sha")):
             continue
         local.parent.mkdir(parents=True, exist_ok=True)
-        local.write_bytes(fetch(
+        body = fetch(
             f"https://raw.githubusercontent.com/{repo}/{ref}/{f['path']}",
             "application/octet-stream",
-        ))
+        )
+        # Requests read these files while the sync runs, so each one arrives
+        # whole under another name and is then moved into place.
+        part = local.with_name(local.name + ".part")
+        part.write_bytes(body)
+        os.replace(part, local)
         got += 1
 
     removed = prune(dest, wanted) if wanted is not None else 0

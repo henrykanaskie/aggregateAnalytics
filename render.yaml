@@ -26,6 +26,7 @@ services:
         value: "3.12.6"
       - key: NODE_VERSION
         value: "22"
+      # Keep in step with DEFAULT_SEASON in nfl/data.py; a test compares them.
       - key: NFL_SEASON
         value: "2026"
       - key: NFL_DATA_DIR

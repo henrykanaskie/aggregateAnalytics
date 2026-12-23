@@ -66,7 +66,7 @@ export default function Teams() {
           <Field label={team ? "Charted metric" : "Rank the league by"}><select className="input" value={mdef?.key ?? ""} onChange={(e) => setMetric(e.target.value)}>{metrics.map((m) => <option key={m.key} value={m.key}>{m.label}{m.since > 1999 ? ` (${m.since}+)` : ""}</option>)}</select></Field>
           {/* Only ever used to fetch one team's season history, so with no team
               picked it was a control that changed nothing. */}
-          {team && <ApplyField<number | ""> label="History since" value={(since) as number | ""} onApply={(v) => { if (typeof v === "number" && v >= 1999) setSince(v); }} show={(v) => `since ${v}`}>{(d, set) => <input className="input num" type="number" min={1999} max={2026} value={d ?? ""} onChange={(e) => set(e.target.value === "" ? "" : Number(e.target.value))} />}</ApplyField>}
+          {team && <ApplyField<number | ""> label="History since" value={(since) as number | ""} onApply={(v) => { if (typeof v === "number" && v >= 1999) setSince(v); }} show={(v) => `since ${v}`}>{(d, set) => <input className="input num" type="number" min={1999} max={meta?.season} value={d ?? ""} onChange={(e) => set(e.target.value === "" ? "" : Number(e.target.value))} />}</ApplyField>}
           {mdef?.note && <div className="hint" style={{ maxWidth: 380 }}>{mdef.note}</div>}
         </div>
       </div>

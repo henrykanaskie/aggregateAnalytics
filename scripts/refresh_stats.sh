@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-SEASON="${SEASON:-2026}"
+SEASON="${SEASON:-$(python -c 'from nfl.data import current_season; print(current_season())')}"
 
 echo "+ refresh ${SEASON} in the cache"
 python data_handling/ingest.py --start "$SEASON" --end "$SEASON" --refresh

@@ -20,9 +20,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from nfl.data import MANIFEST_PATH as MANIFEST  # noqa: E402
 from nfl.data import PRED_PATH  # noqa: E402
 from nfl.data import RAW_DIR as DATA_DIR  # noqa: E402
-from nfl.data import dataset_path, scan  # noqa: E402
+from nfl.data import current_season, dataset_path, scan, write_parquet  # noqa: E402
 
-CURRENT_SEASON = 2026
+CURRENT_SEASON = current_season()
 
 @dataclass
 class Dataset:
@@ -135,7 +135,7 @@ def ingest(names: list[str], start: int, end:int, refresh:bool) -> dict:
             print(f"[pull] {name} ...", flush=True)
             try:
                 df = ds.loader(**ds.kwargs)
-                df.write_parquet(out, compression="zstd")
+                write_parquet(df, out)
                 manifest[name] = {
                     "status": "ok", "rows":df.height, "cols":df.width, "seasons": None, "mb": round(out.stat().st_size / 1e6, 1), "note":ds.note,
                 }
@@ -153,6 +153,7 @@ def ingest(names: list[str], start: int, end:int, refresh:bool) -> dict:
 
         rows = cols = 0
         got: list[int] = []
+        failed: list[int] = []
         t0 = time.time()
         print(f"[pull] {name} ({seasons[0]}-{seasons[-1]}) ...", flush=True)
 
@@ -165,12 +166,13 @@ def ingest(names: list[str], start: int, end:int, refresh:bool) -> dict:
                 df = ds.loader(seasons=[yr], **ds.kwargs)
             except Exception as exc:
                 print(f"       {yr}: skipped ({type(exc).__name__})")
+                failed.append(yr)
                 continue
             if df.height == 0:
                 continue
             if "season" not in df.columns:
                 df = df.with_columns(pl.lit(yr).alias("season"))
-            df.write_parquet(f, compression="zstd")
+            write_parquet(df, f)
             rows += df.height
             cols = max(cols, df.width)
             got.append(yr)
@@ -184,7 +186,7 @@ def ingest(names: list[str], start: int, end:int, refresh:bool) -> dict:
 
         if not got:
               print(f"[warn] {name} -- nothing retrieved")
-              manifest[name] = {"status": "empty"}
+              manifest[name] = {"status": "empty", "failed": failed}
               continue
   
         mb = sum(f.stat().st_size for f in outdir.glob("*.parquet")) / 1e6
@@ -193,11 +195,41 @@ def ingest(names: list[str], start: int, end:int, refresh:bool) -> dict:
             "seasons": [min(got), max(got)], "files": len(got),
             "mb": round(mb, 1), "note": ds.note,
         }
+        if failed:
+            manifest[name]["failed"] = failed
         print(f"       {len(got)} seasons, {mb:.1f} MB ({time.time()-t0:.0f}s)")
 
     MANIFEST.parent.mkdir(parents=True, exist_ok=True)
     MANIFEST.write_text(json.dumps(manifest, indent=2))
     return manifest
+
+
+#: The tables every page and both engines are built on. Without a fresh copy of
+#: these there is nothing worth uploading, so a failure here fails the run.
+CORE = ("schedules", "player_stats_week", "pbp")
+
+
+def _season_started(season: int) -> bool:
+    """Whether the cached schedule has a final score for ``season``. Before the
+    first one there are no box scores to download, and that is not a failure."""
+    try:
+        return scan("schedules").filter(
+            (pl.col("season") == season) & pl.col("home_score").is_not_null()
+        ).select(pl.len()).collect().item() > 0
+    except FileNotFoundError:
+        return False
+
+
+def core_failures(manifest: dict, names: list[str], end: int) -> list[str]:
+    """``["pbp 2026", ...]`` for the core downloads in this run that failed."""
+    out = []
+    for name in CORE:
+        if name not in names:
+            continue
+        for yr in manifest.get(name, {}).get("failed", []):
+            if name == "schedules" or yr < end or _season_started(yr):
+                out.append(f"{name} {yr}")
+    return out
 
 
 PRED_SCHEMA = {
@@ -219,7 +251,7 @@ def log_predictions(rows: list[dict]) -> None:
     if PRED_PATH.exists():
         new = pl.concat([pl.read_parquet(PRED_PATH), new], how="diagonal_relaxed")
     PRED_PATH.parent.mkdir(parents=True, exist_ok=True)
-    new.write_parquet(PRED_PATH)
+    write_parquet(new, PRED_PATH)
  
  
 def init_predictions_log() -> None:
@@ -250,6 +282,9 @@ def main() -> int:
     ok = sum(1 for v in manifest.values() if v.get("status") == "ok")
     total_mb = sum(v.get("mb", 0) for v in manifest.values())
     print(f"\n{ok}/{len(manifest)} datasets cached, {total_mb:.0f} MB total")
+    if lost := core_failures(manifest, names, args.end):
+        print(f"[FAIL] not refreshed: {', '.join(lost)}", file=sys.stderr)
+        return 1
     return 0
  
  

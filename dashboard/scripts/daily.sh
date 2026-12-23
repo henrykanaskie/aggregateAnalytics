@@ -17,6 +17,7 @@ set -u
 cd "$(dirname "$0")/../.." || exit 1
 PY=venv/bin/python
 LOG=data/odds/automation.log
+SEASON="$($PY -c 'from dashboard.config import CURRENT_SEASON; print(CURRENT_SEASON)')"
 mkdir -p data/odds
 exec >>"$LOG" 2>&1
 echo "=== $(date -u +%FT%TZ) daily start"
@@ -45,13 +46,14 @@ if week > 1:
     print(f"[grade] week {week - 1}: {g.height} lines graded")
 PYEOF
 
-$PY data_handling/ingest.py --only schedules player_stats_week pbp --start 2026 --end 2026 --refresh \
+$PY data_handling/ingest.py --only schedules player_stats_week pbp --start "$SEASON" --end "$SEASON" --refresh \
   || echo "[ingest] box score refresh failed; keeping the last files"
 
 if [ "$(date +%u)" = "2" ]; then
   echo "[ingest] Tuesday refresh"
-  $PY data_handling/ingest.py --only schedules player_stats_week snap_counts pbp injuries pfr_def pfr_rec pfr_rush pfr_pass ngs_passing ngs_receiving ngs_rushing ff_opportunity ftn_charting participation --start 2026 --end 2026 --refresh
-  $PY -m dashboard.stats.team 2026
+  $PY data_handling/ingest.py --only schedules player_stats_week snap_counts pbp injuries pfr_def pfr_rec pfr_rush pfr_pass ngs_passing ngs_receiving ngs_rushing ff_opportunity ftn_charting participation --start "$SEASON" --end "$SEASON" --refresh \
+    || echo "[ingest] Tuesday refresh failed; keeping the last files"
+  $PY -m dashboard.stats.team "$SEASON"
   $PY -m dashboard.stats.angle_grades || echo "[angles] grading failed; the matchup review keeps last week's"
 fi
 echo "=== $(date -u +%FT%TZ) daily done"

@@ -67,7 +67,7 @@ export default function Splits({ playerId, statKey, position, since }: { playerI
         <div className="actions">
           <Field label="Role"><Seg value={data?.role ?? "rush"} options={Object.entries(data?.roles ?? {}).filter(([, n]) => n > 0).map(([r, n]) => ({ v: r, l: `${ROLE_LABEL[r]} (${n})` }))} onChange={(v) => setWant(v)} /></Field>
           <Field label="Games"><Seg value={seasonType} options={[{ v: "ALL", l: "All" }, { v: "REG", l: "Reg" }, { v: "POST", l: "Post" }]} onChange={setSeasonType} /></Field>
-          <ApplyField<number | ""> label="Since" value={(from) as number | ""} onApply={(v) => { if (typeof v === "number" && v >= 1999) setFrom(v); }} show={(v) => `since ${v}`}>{(d, set) => <input className="input num" type="number" min={1999} max={2026} value={d ?? ""} onChange={(e) => set(e.target.value === "" ? "" : Number(e.target.value))} />}</ApplyField>
+          <ApplyField<number | ""> label="Since" value={(from) as number | ""} onApply={(v) => { if (typeof v === "number" && v >= 1999) setFrom(v); }} show={(v) => `since ${v}`}>{(d, set) => <input className="input num" type="number" min={1999} max={meta?.season} value={d ?? ""} onChange={(e) => set(e.target.value === "" ? "" : Number(e.target.value))} />}</ApplyField>
           {loading && <Spinner />}
         </div>
       </div>

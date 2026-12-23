@@ -96,7 +96,7 @@ export default function Coaches() {
         <div className="panel" style={{ alignSelf: "start" }} data-tour="coach-list">
           <div className="controls" style={{ marginBottom: 8 }}>
             <input className="input" placeholder={`filter ${role === "HC" ? "coaches" : role + "s"}…`} value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} />
-            <button className={`chip ${onlyActive ? "on" : ""}`} onClick={() => setOnlyActive(!onlyActive)}>2026 {role}s</button>
+            <button className={`chip ${onlyActive ? "on" : ""}`} onClick={() => setOnlyActive(!onlyActive)}>{meta?.season} {role}s</button>
           </div>
           <div className="tbl-wrap" style={{ maxHeight: "70vh" }}>
             <table className="tbl compact">
@@ -104,15 +104,15 @@ export default function Coaches() {
               <tbody>{shown.map((c) => <tr key={c.coach} className={`clickable ${c.coach === name ? "hl" : ""}`} onClick={() => select({ coach: c.coach })}><td className="left">{c.coach}</td><td className="left">{c.current_team ? <TeamTag abbr={c.current_team} /> : <span className="faint small">{c.first_season}–{c.last_season}</span>}</td><td className="num muted">{c.seasons}</td><td className="num muted">{c.wins}-{c.losses}</td></tr>)}</tbody>
             </table>
           </div>
-          {roleReady && shown.length === 0 && <div className="hint" style={{ marginTop: 8 }}>Nobody matches. {onlyActive ? "The 2026 filter is on." : ""}</div>}
+          {roleReady && shown.length === 0 && <div className="hint" style={{ marginTop: 8 }}>Nobody matches. {onlyActive ? `The ${meta?.season} filter is on.` : ""}</div>}
         </div>
         <div className="grid" style={{ alignContent: "start" }}>
           {!name && roleReady && <div className="empty">Pick a {ROLE_NOUN[role]}.</div>}
           {noHistory && (
             <div className="panel">
               <h2>{name}</h2>
-              <div className="muted small">{picked?.current_team ? <>2026: <Link to={`/teams?team=${picked.current_team}`}><TeamTag abbr={picked.current_team} name /></Link></> : null}</div>
-              <div className="hint" style={{ marginTop: 8 }}>First season in this job. The tendency table runs through 2025, so there is nothing to profile until 2026 games are played.</div>
+              <div className="muted small">{picked?.current_team ? <>{meta?.season}: <Link to={`/teams?team=${picked.current_team}`}><TeamTag abbr={picked.current_team} name /></Link></> : null}</div>
+              <div className="hint" style={{ marginTop: 8 }}>First season in this job, so there is nothing to profile until {meta?.season} games are played.</div>
             </div>
           )}
           {name && !prof && !err && roleReady && !noHistory && <div className="empty"><Spinner /></div>}
@@ -122,7 +122,7 @@ export default function Coaches() {
                 <div className="panel-head">
                   <div>
                     <h2>{prof.coach}</h2>
-                    <div className="muted small">{prof.role_label} · {prof.current_team ? <>2026: <Link to={`/teams?team=${prof.current_team}`}><TeamTag abbr={prof.current_team} name /></Link> · </> : null}{prof.seasons.length} seasons{mixed ? ` (${Object.entries(prof.season_roles).map(([r, n]) => `${n} as ${r}`).join(", ")})` : ""} · {prof.seasons.reduce((a, s) => a + s.win, 0)}-{prof.seasons.reduce((a, s) => a + s.loss, 0)} · teams {[...new Set(prof.seasons.map((s) => s.team))].join(", ")}</div>
+                    <div className="muted small">{prof.role_label} · {prof.current_team ? <>{meta?.season}: <Link to={`/teams?team=${prof.current_team}`}><TeamTag abbr={prof.current_team} name /></Link> · </> : null}{prof.seasons.length} seasons{mixed ? ` (${Object.entries(prof.season_roles).map(([r, n]) => `${n} as ${r}`).join(", ")})` : ""} · {prof.seasons.reduce((a, s) => a + s.win, 0)}-{prof.seasons.reduce((a, s) => a + s.loss, 0)} · teams {[...new Set(prof.seasons.map((s) => s.team))].join(", ")}</div>
                     {prof.also.filter((a) => a.role !== role).length > 0 && (
                       <div className="hint" style={{ marginTop: 4 }}>Also{" "}
                         {prof.also.filter((a) => a.role !== role).map((a, i) => (

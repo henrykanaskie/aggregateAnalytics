@@ -31,6 +31,30 @@ PRED_PATH = DATA_ROOT / "predictions.parquet"
 TRACK_DIR = REPO_ROOT / "track_record"
 TRACK_CSV = TRACK_DIR / "predictions.csv"
 
+#: The season everything works on unless told otherwise. Bump it here and in
+#: ``render.yaml`` (``NFL_SEASON``); ``tests/test_data.py`` fails when the two
+#: disagree. The scripts and workflows all read it through this.
+DEFAULT_SEASON = 2026
+
+
+def current_season() -> int:
+    """``NFL_SEASON`` if set, else :data:`DEFAULT_SEASON`. A function because
+    the dashboard loads ``.env`` after this module is imported."""
+    return int(os.environ.get("NFL_SEASON") or DEFAULT_SEASON)
+
+
+def write_parquet(df: pl.DataFrame, path: Path) -> None:
+    """Write ``path`` whole or not at all. The app reads these files while the
+    jobs rewrite them, and a run killed halfway used to leave a torn file where
+    the good one had been. The temporary name does not end in ``.parquet``, so
+    no glob picks it up."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.part")
+    try:
+        df.write_parquet(tmp, compression="zstd")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
 
 #: Columns whose dtype must be identical across a dataset's per-season files.
 #: nflverse ships these as Float64, Int32 or even String depending on the table

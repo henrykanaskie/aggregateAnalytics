@@ -5,7 +5,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from nfl.data import DATA_ROOT, REPO_ROOT
+from nfl.data import DATA_ROOT, REPO_ROOT, current_season
 
 # Secrets live in a repo-root .env (gitignored): ODDS_API_KEY and SGO_API_KEY.
 load_dotenv(REPO_ROOT / ".env")
@@ -31,7 +31,7 @@ INJURIES_LIVE = ODDS_DIR / "injuries.parquet"
 DERIVED_DIR = DATA_ROOT / "derived"
 PROP_PRED_PATH = DERIVED_DIR / "prop_predictions.parquet"
 
-CURRENT_SEASON = int(os.environ.get("NFL_SEASON", "2026"))
+CURRENT_SEASON = current_season()
 #: Earliest season the UI loads by default. Advanced tables start 2016-2018.
 DEFAULT_SINCE = 2016
 

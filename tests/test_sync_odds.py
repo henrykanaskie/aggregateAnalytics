@@ -200,3 +200,35 @@ def test_a_licensed_pull_made_on_this_host_survives_the_sync(tmp_path):
 
     assert all((tmp_path / rel).read_bytes() == b"paid for" for rel in kept)
     assert not (tmp_path / stale).exists()
+
+
+def test_every_request_has_a_timeout(monkeypatch):
+    """One stalled connection used to stop every later sync."""
+    import io
+    seen = {}
+
+    def urlopen(req, timeout=None):
+        seen["timeout"] = timeout
+        return io.BytesIO(b"x")
+
+    monkeypatch.setattr(sync_odds.urllib.request, "urlopen", urlopen)
+    assert sync_odds._get("https://example.test/f", "*/*") == b"x"
+    assert seen["timeout"] and seen["timeout"] <= 60
+
+
+def test_a_file_is_never_visible_half_written(tmp_path, monkeypatch):
+    """The move into place is the only thing that touches the real name."""
+    files = {"data/odds/feed_status.json": b"new!"}
+    fetch, _ = _fake_github(files)
+    live = tmp_path / "feed_status.json"
+    live.write_bytes(b"old")
+    real, seen = sync_odds.os.replace, []
+
+    def replace(src, dst):
+        seen.append((live.read_bytes(), src.read_bytes()))
+        real(src, dst)
+
+    monkeypatch.setattr(sync_odds.os, "replace", replace)
+    assert sync_odds.sync("o/r", "main", tmp_path, fetch=fetch) == 1
+    assert seen == [(b"old", b"new!")]
+    assert [p.name for p in tmp_path.iterdir()] == ["feed_status.json"] and live.read_bytes() == b"new!"

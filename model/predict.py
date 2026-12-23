@@ -8,7 +8,7 @@ import polars as pl
 
 from data_handling.ingest import PRED_SCHEMA, log_predictions
 from model.elo import EloParams, run_elo
-from nfl.data import PRED_PATH, TRACK_CSV
+from nfl.data import PRED_PATH, TRACK_CSV, current_season
 from nfl.evaluate import fit_sigma, margin_to_win_prob
 from nfl.games import load_games
 
@@ -185,7 +185,7 @@ if __name__ == "__main__":
     import argparse
 
     ap = argparse.ArgumentParser(description="Predict and log one week's slate.")
-    ap.add_argument("--season", type=int, default=2026)
+    ap.add_argument("--season", type=int, default=current_season())
     ap.add_argument("--week", type=int, default=1)
     ap.add_argument("--model-version", default="elo-v1")
     ap.add_argument("--log", action="store_true",
