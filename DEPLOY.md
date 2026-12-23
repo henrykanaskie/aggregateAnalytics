@@ -18,7 +18,7 @@ GitHub Release, where the commit history is the audit trail.
 
 Snapshots commit four times a day but do not redeploy: `render.yaml` ignores
 `data/odds/**`, and the app syncs them itself. Builds happen only for code
-and for the weekly stats run, which keeps well inside the free tier's build
+(once `deploy.yml` has run the tests) and for the weekly stats run, which keeps well inside the free tier's build
 minutes. The derived tables are not in git: they are rebuilt weekly from the
 cache, so they ride on the Release with it (`_derived.tar`), and every
 rebuild of a binary stays out of the history.
@@ -46,7 +46,8 @@ rebuild of a binary stays out of the history.
 4. **Render**: New, Blueprint, pick the repo. It reads `render.yaml`. When
    prompted, set `SITE_PASSWORD` and `ADMIN_PASSWORD` (a different string:
    the pull and grading controls are refused for everyone until it is set, and
-   refused for everyone if it matches `SITE_PASSWORD`). Set `GH_TOKEN` (a fine-grained token with
+   refused for everyone if it matches `SITE_PASSWORD`). Make `ADMIN_PASSWORD`
+   long and random. Set `GH_TOKEN` (a fine-grained token with
    read access to contents and releases) only if the repo is private;
    `fetch_cache.py` and `sync_odds.py` both read it.
 5. **Frontend build**: `scripts/build.sh` runs `npm ci` and `npm run build`
@@ -99,7 +100,7 @@ rebuild of a binary stays out of the history.
 
 ## Running it locally
 
-    pip install -e ".[dev,dashboard]"
+    pip install -c constraints.txt -e ".[dev,dashboard]"
     python scripts/fetch_cache.py            # or run ingest.py yourself
     (cd dashboard/web && npm ci && npm run build)
     SITE_PASSWORD=x ODDS_REPO=henrykanaskie/aggregateAnalytics \
