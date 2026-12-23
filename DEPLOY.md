@@ -18,8 +18,9 @@ GitHub Release, where the commit history is the audit trail.
 
 Snapshots commit four times a day but do not redeploy: `render.yaml` ignores
 `data/odds/**`, and the app syncs them itself. Builds happen only for code
-(once `deploy.yml` has run the tests) and for the weekly stats run, which keeps well inside the free tier's build
-minutes. The derived tables are not in git: they are rebuilt weekly from the
+and for the weekly stats run, which keeps well inside the free tier's build
+minutes. `deploy.yml` asks for the code builds, and only once the tests pass;
+the stats run builds whatever is on main. The derived tables are not in git: they are rebuilt weekly from the
 cache, so they ride on the Release with it (`_derived.tar`), and every
 rebuild of a binary stays out of the history.
 

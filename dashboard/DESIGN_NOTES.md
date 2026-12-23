@@ -55,7 +55,7 @@ in production so there is one process to run.
 **Why each piece.**
 - *FastAPI*: pydantic is already in your venv; FastAPI is the smallest step
   from "a function that returns a dict" to "an HTTP endpoint", and it gives
-  you `/docs` for free. A Django-style framework would be ceremony for a
+  you `/docs` for free (off here: it sits outside the password). A Django-style framework would be ceremony for a
   read-mostly API.
 - *polars, lazy*: every endpoint is a `scan()` with a filter. Polars pushes
   the `player_id == x` predicate into the parquet reader, which is why a
