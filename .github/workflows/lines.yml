@@ -28,7 +28,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -e ".[dashboard]"
+      - run: pip install -c constraints.txt -e ".[dashboard]"
       - name: Fetch the tables the puller needs
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,6 +1,6 @@
 name: deploy
 
-# Ask Render for a build on every code push, without depending on Render's
+# Ask Render for a build on every code push that passes the tests, without depending on Render's
 # own GitHub integration. That integration is bound to the repository as it
 # was when the service was created, and it went quiet when the repo was
 # renamed; the Deploy Hook is a plain URL and does not care. The ignored paths
@@ -23,7 +23,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
   render:
+    needs: tests
     runs-on: ubuntu-latest
     steps:
       - name: Redeploy Render

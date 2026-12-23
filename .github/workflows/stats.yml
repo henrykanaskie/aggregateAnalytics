@@ -40,7 +40,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -e ".[dashboard]"
+      - run: pip install -c constraints.txt -e ".[dashboard]"
       - name: Fetch the existing cache
         if: ${{ !inputs.full }}
         run: python scripts/fetch_cache.py
