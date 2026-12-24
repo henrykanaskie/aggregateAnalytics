@@ -11,7 +11,7 @@ Read this first in any new session. Terse by design. Update, don't append foreve
 - [ ] pbp-based player splits (shotgun/under center, red zone, play action, down, etc.)
 - [ ] team tendencies (pass rate, PROE, pace, red zone, RB usage, personnel) per team-season and team-game, cached to data/derived
 - [ ] coach profiles from schedules home_coach/away_coach x team tendencies, with league ranks
-- [ ] README, DESIGN_NOTES.md (teaching doc), .claude/launch.json, pyproject extra
+- [ ] README, DESIGN_NOTES.md (teaching doc), pyproject extra
 - [ ] browser test end to end, polish
 
 ## Facts learned (do not re-derive)

@@ -24,7 +24,7 @@ The whole site sits behind one password (`webauth/README.md`). Deployment,
 scheduled pulls and the cache are in `DEPLOY.md` at the repo root.
 
 For frontend development run `npm run dev` inside `dashboard/web` (port 5173,
-proxies `/api` to 8017) instead of building. `.claude/launch.json` has both.
+proxies `/api` to 8017) instead of building.
 
 ## Pulling lines
 
